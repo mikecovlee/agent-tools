@@ -72,8 +72,7 @@ names needed (works with one plain HTTP tunnel):
 ```
 http://HOST:8700/hub/          management dashboard (create/reset/regenerate/
                                 remove/logs, live state, typed confirmations,
-                                file browser; zh/en + light/dark toggles;
-                                the old /panel/ path redirects here)
+                                file browser; zh/en + light/dark toggles)
 http://HOST:8700/               the OpenCode console: the app's own hub UI
 http://HOST:8700/instances/ID/  instance ID as a server base (path-preserved)
 ```

@@ -22,8 +22,7 @@ The webui runs as one container (nginx + a small python panel API). The
 OpenCode app must own the origin root, so the entry itself is the hub: the
 root proxies a live instance pool, and every project is exposed as one of
 the app's own server connections under a path-preserved base:
-    /panel/          management dashboard
-    /hub/            management dashboard (canonical; /panel/ redirects here)
+    /hub/            management dashboard
     /                the OpenCode console (all projects seeded by hubseed)
     /instances/<ID>/ server base for instance <ID>
 

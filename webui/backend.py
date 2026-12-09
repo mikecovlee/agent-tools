@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """agent-tools webui management API (loopback only; nginx exposes it under
-/panel/api/). Reads state via `agent-tools status --json`, performs
+/hub/api/). Reads state via `agent-tools status --json`, performs
 management actions by calling the agent-tools CLI itself, then regenerates
 the nginx instance map and hot-reloads nginx. Serves /hubseed.js with the
 instance manifest inlined (the app boots pre-seeded without a request of
@@ -124,7 +124,6 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        path = path.replace("/panel/api/", "/hub/api/", 1)  # legacy alias
         if path == "/hubseed.js":
             data = hubseed_js().encode()
             self.send_response(200)
@@ -163,7 +162,7 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        path = urlparse(self.path).path.replace("/panel/api/", "/hub/api/", 1)
+        path = urlparse(self.path).path
         if path != "/hub/api/action":
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length") or 0)

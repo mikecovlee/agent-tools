@@ -6,7 +6,7 @@
 (function () {
   "use strict";
   var KEY = "opencode.global.dat:server";
-  if (/^\/(hub|panel)(\/|$)/.test(location.pathname)) return;  // not a console page
+  if (/^\/hub(\/|$)/.test(location.pathname)) return;  // not a console page
   try {
     var servers = (typeof SERVERS !== "undefined" && SERVERS) || [];
     if (!servers.length) return;
