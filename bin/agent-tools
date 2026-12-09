@@ -75,6 +75,7 @@ COMPOSE_TMPL = """services:
       AGENT_PORTS: "{port_base}-{port_end}"
       AGENT_HOST: "{ip}"
       AGENT_SUBDIR: "{sub}"
+      AGENT_SRC: "{workdir}"
 {npm_line}    ports:
       - "{port_base}-{port_end}:{port_base}-{port_end}"
     volumes:
@@ -89,25 +90,6 @@ volumes:
   {iid}-db:
   {iid}-conda:
 """
-
-AGENTS_TMPL = """# {iid} — container contract (generated at start; this file
-lives in the container layer, not in any project)
-
-- /workspace layout: mounted project(s): {sub}
-- **Ports**: {pb}-{pe} belong to THIS container ONLY.
-  - {pb} is the built-in OpenCode Web UI/API (auto-started):
-    http://{ip}:{pb} (user `opencode`, shared password: agent-tools passwd)
-  - the rest are free for project services; they MUST bind 0.0.0.0.
-  - ports outside {pb}-{pe} belong to other instances - do not use.
-- **Toolchains**: conda (/opt/conda, persistent), node/npm, gcc/g++/cmake,
-  git. Python via `conda`, never apt.
-- **OpenCode TUI**: `opencode --server http://127.0.0.1:{pb}` or
-  `agent-tools attach {iid}` from the host.
-- **Config**: ~/.config/opencode is re-materialized from a read-only
-  shared source at every start; container-side edits never reach the
-  host. Guardrail plugins (jev, cc-safety-net) are active.
-"""
-
 
 def sh(cmd, check=True, capture=False):
     return subprocess.run(cmd, check=check, text=True, capture_output=capture)

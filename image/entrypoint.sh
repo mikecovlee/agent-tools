@@ -24,22 +24,38 @@ fi
 if [ -n "${AGENT_ID:-}" ]; then
   pe=$((AGENT_SERVE_PORT + 9))
   cat > /workspace/AGENTS.md <<MD
-# ${AGENT_ID} — container contract (generated at start; this file
-lives in the container layer, not in any project)
+# ${AGENT_ID} — container contract
+# Generated at every start. Lives in the container layer, not in any project.
 
-- /workspace layout: mounted project(s): ${AGENT_SUBDIR}
-- **Ports**: ${AGENT_PORTS} belong to THIS container ONLY.
-  - ${AGENT_SERVE_PORT} is the built-in OpenCode Web UI/API (auto-started):
-    http://${AGENT_HOST}:${AGENT_SERVE_PORT} (user \`opencode\`, shared
-    password: agent-tools passwd on the host)
-  - the rest are free for project services; they MUST bind 0.0.0.0.
-  - ports outside ${AGENT_PORTS} belong to other instances - do not use.
-- **Toolchains**: conda (/opt/conda, persistent), node/npm, gcc/g++/cmake,
-  git. Python via \`conda\`, never apt.
-- **OpenCode TUI**: \`opencode --server http://127.0.0.1:${AGENT_SERVE_PORT}\`
-- **Config**: ~/.config/opencode is re-materialized from a read-only
-  shared source at every start; container-side edits never reach the
-  host. Guardrail plugins (jev, cc-safety-net) are active.
+## Resources
+
+| Path | Kind | Notes |
+|---|---|---|
+| \`/workspace/${AGENT_SUBDIR}\` | bind mount | host: \`${AGENT_SRC}\` — THE project, persistent on host/NAS |
+| \`/opt/conda\` | docker volume \`${AGENT_ID}-conda\` | conda root, survives rebuilds |
+| \`/root/.local/share/opencode\` | docker volume \`${AGENT_ID}-db\` | OpenCode sessions, auth, logs |
+| \`/root/.cache/opencode\` | host dir (shared, rw) | npm plugin cache |
+| \`/opt/agent/config\` | host dir (read-only) | source of ~/.config/opencode |
+| \`/opt/jev-plugin\` | host dir (read-only) | jev guardrail plugin source |
+| \`/workspace\` itself | container layer | ephemeral; only the contract file |
+
+| Resource | Allocation |
+|---|---|
+| Ports | **${AGENT_PORTS}** exclusively. ${AGENT_SERVE_PORT} = OpenCode serve (Web UI/API, auto-started). ${AGENT_SERVE_PORT}-${pe} others free for project services, MUST bind 0.0.0.0. |
+| CPU / memory | none pinned - shared host pool, no cgroup limits |
+| Network | default bridge; host-reachable via mapped ports only |
+
+## Rules
+
+- Ports outside ${AGENT_PORTS} belong to other instances - do not use.
+- Python via \`conda\` (persistent volume), never apt.
+- \`~/.config/opencode\` is re-materialized from the read-only shared
+  config at every start: edits there are container-local and vanishing.
+- Guardrail plugins (jev System-One screen, cc-safety-net) are active on
+  every tool call.
+- OpenCode: API+Web at http://${AGENT_HOST}:${AGENT_SERVE_PORT}
+  (user \`opencode\`, shared password: \`agent-tools passwd\` on host);
+  TUI: \`opencode --server http://127.0.0.1:${AGENT_SERVE_PORT}\`.
 MD
 fi
 
