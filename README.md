@@ -1,0 +1,98 @@
+# agent-tools
+
+Per-project dev containers. One container per project, each with its own
+port block, conda volume and OpenCode session database. Shared read-only
+config and guardrail plugins; a small Python CLI plus sqlite registry
+generates one compose project per instance.
+
+## Requirements
+
+- Linux host with docker + docker compose v2
+- Python 3 (stdlib only)
+- Image built from [`image/Dockerfile`](image/Dockerfile):
+  Debian slim with [OpenCode](https://github.com/anomalyco/opencode),
+  Miniconda, Node/npm, gcc/g++/cmake
+
+## Install
+
+```bash
+git clone https://github.com/mikecovlee/agent-tools.git
+ln -sfn "$PWD/agent-tools/bin/agent-tools" ~/bin/agent-tools
+cd agent-tools/image && docker build -t agent-tools:2.4.6 .   # see build args below
+```
+
+### Build args
+
+| ARG | Default | Purpose |
+|---|---|---|
+| `OC_VERSION` | `2.4.6` | OpenCode release to install |
+| `PROXY` | *(empty)* | HTTP(S) proxy for build-time downloads |
+| `MINICONDA_URL` | anaconda.com | Miniconda installer URL |
+| `CONDA_MIRROR` | *(empty)* | e.g. `https://mirrors.tuna.tsinghua.edu.cn/anaconda` |
+| `PIP_INDEX` | *(empty)* | e.g. `https://pypi.tuna.tsinghua.edu.cn/simple` |
+
+## Runtime layout (created on first use, NOT in this repo)
+
+```
+$AGENT_TOOLS_HOME/            (default ~/agent-tools, mode 700)
+├── agent-tools.db            # sqlite registry (instances + shared password)
+├── .env                      # optional KEY=VALUE config overrides
+├── config/                   # shared opencode.jsonc, mounted :ro
+├── jev-plugin/               # guardrail plugin source, mounted :ro
+├── cache/                    # shared npm plugin cache (rw)
+└── instances/<ID>/           # generated compose project, deleted on rm
+    ├── docker-compose.yml    # mode 600 — contains the shared password
+    └── README.md
+```
+
+## Commands
+
+```
+agent-tools create <PATH>        # new dev container for a project dir
+agent-tools list                 # ID | PORTS | STATUS | WORKDIR
+agent-tools attach <ID>          # interactive bash (unique prefix ok)
+agent-tools reset <ID> [--wipe]  # rebuild container; --wipe drops volumes
+agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
+agent-tools ports                # port block map
+agent-tools logs <ID>            # background opencode serve log
+agent-tools passwd               # shared opencode web password
+```
+
+## Configuration
+
+Via environment or `$AGENT_TOOLS_HOME/.env`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `AGENT_TOOLS_HOME` | `~/agent-tools` | runtime directory |
+| `AGENT_TOOLS_IMAGE` | `agent-tools:2.4.6` | image:tag for instances |
+| `AGENT_TOOLS_PORTS` | `6000-7999` | allocatable port range |
+| `AGENT_TOOLS_BLOCK` | `10` | ports per instance |
+| `AGENT_TOOLS_HOST` | first `hostname -I` | host IP shown in URLs |
+| `AGENT_TOOLS_NPM_REGISTRY` | *(upstream)* | npm mirror injected into instances |
+
+## Conventions
+
+- Instance ID: `<dirname>-<4hex>`; container `dev-<ID>`;
+  volumes `<ID>-conda`, `<ID>-db`.
+- Within each port block, the first port is the auto-started
+  `opencode serve` (Web UI/API, HTTP basic auth user `opencode`);
+  the remaining ports are free for project services (bind `0.0.0.0`).
+- `~/.config/opencode` inside containers is re-materialized from the
+  shared config at every start; container-side edits never reach the host.
+- Reset keeps both volumes (code, sessions, conda envs survive rebuilds);
+  only `rm --purge` / `reset --wipe` destroy them.
+
+## Security notes
+
+- The generated `docker-compose.yml` contains the shared OpenCode web
+  password in plaintext (mode 600). Anyone who can read files as your
+  user or run `docker` can obtain it. Do not use on shared hosts.
+- `AGENT_SERVE_PORT` binds `0.0.0.0` — the Web UI/API is reachable from
+  every network the host is attached to. Firewalls accordingly.
+- Instances run as root inside the container and mount a host directory
+  at `/workspace`; treat that directory as writable by the container.
+
+## License
+
+MIT

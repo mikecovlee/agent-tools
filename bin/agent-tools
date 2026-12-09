@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""agent-tools: per-project dev containers.
+
+One container per project. Each instance gets a block of ports, a private
+conda volume, a private opencode-data volume, and shared read-only config
++ guardrail plugin mounts. Instances are generated compose projects under
+$AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
+
+  agent-tools create <PATH>          new dev container for a project dir
+  agent-tools list                   all instances
+  agent-tools attach <ID>            interactive shell
+  agent-tools reset <ID> [--wipe]    rebuild container (--wipe drops volumes)
+  agent-tools remove <ID> [--purge]      destroy instance (--purge drops volumes)
+  agent-tools ports                  port block map
+  agent-tools logs <ID>              background opencode serve log
+  agent-tools passwd                 shared opencode web password
+
+Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
+  AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)
+  AGENT_TOOLS_IMAGE       image:tag              (default agent-tools:2.4.6)
+  AGENT_TOOLS_PORTS       allocatable range      (default 6000-7999)
+  AGENT_TOOLS_BLOCK       ports per instance     (default 10)
+  AGENT_TOOLS_HOST        host IP shown in URLs  (default: first hostname -I)
+  AGENT_TOOLS_NPM_REGISTRY  npm mirror for containers (default: upstream)
+"""
+
+import argparse
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(os.environ.get("AGENT_TOOLS_HOME") or (Path.home() / "agent-tools"))
+
+
+def _load_dotenv():
+    f = ROOT / ".env"
+    if not f.exists():
+        return
+    for line in f.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip())
+
+
+_load_dotenv()
+
+IMAGE = os.environ.get("AGENT_TOOLS_IMAGE", "agent-tools:2.4.6")
+BLOCK = int(os.environ.get("AGENT_TOOLS_BLOCK", "10"))
+_m = re.match(r"^(\d+)-(\d+)$", os.environ.get("AGENT_TOOLS_PORTS", "6000-7999"))
+if not _m:
+    sys.exit("agent-tools: AGENT_TOOLS_PORTS must look like 6000-7999")
+PORT_MIN, PORT_MAX = int(_m.group(1)), int(_m.group(2))
+NPM_REGISTRY = os.environ.get("AGENT_TOOLS_NPM_REGISTRY", "")
+
+DB_PATH = ROOT / "agent-tools.db"
+
+COMPOSE_TMPL = """services:
+  dev:
+    image: {image}
+    container_name: dev-{iid}
+    restart: unless-stopped
+    command: sleep infinity
+    environment:
+      OPENCODE_PASSWORD: "{password}"
+      AGENT_SERVE_PORT: "{port_base}"
+{npm_line}    ports:
+      - "{port_base}-{port_end}:{port_base}-{port_end}"
+    volumes:
+      - {workdir}:/workspace
+      - {iid}-db:/root/.local/share/opencode
+      - {iid}-conda:/opt/conda
+      - {root}/config:/opt/agent/config:ro
+      - {root}/jev-plugin:/opt/jev-plugin:ro
+      - {root}/cache:/root/.cache/opencode
+    working_dir: /workspace
+volumes:
+  {iid}-db:
+  {iid}-conda:
+"""
+
+AGENTS_TMPL = """# dev-{iid} — environment contract
+
+- **Ports**: {pb}-{pe} belong to this container ONLY.
+  - {pb} is reserved for the built-in OpenCode Web UI/API (auto-started).
+  - Host access: http://{ip}:<port> — services MUST bind 0.0.0.0.
+- **Toolchains**: conda (in /opt/conda, persistent volume), node/npm,
+  gcc/g++/cmake, git. Python via `conda`, never the system apt.
+- **OpenCode**: Web UI at http://{ip}:{pb} (user `opencode`, shared
+  password via `agent-tools passwd`). In-container TUI:
+  `opencode --server http://127.0.0.1:{pb}`.
+- **Config**: ~/.config/opencode is re-materialized from a read-only
+  shared source at every start; edits there do not survive and never
+  reach the host. Guardrail plugins are active.
+- **Project dir**: this file's directory == /workspace (same files).
+"""
+
+
+def sh(cmd, check=True, capture=False):
+    return subprocess.run(cmd, check=check, text=True, capture_output=capture)
+
+
+def host_ip():
+    env = os.environ.get("AGENT_TOOLS_HOST")
+    if env:
+        return env
+    r = subprocess.run(["hostname", "-I"], capture_output=True, text=True)
+    return r.stdout.split()[0] if r.stdout.strip() else "127.0.0.1"
+
+
+def db():
+    ROOT.mkdir(parents=True, exist_ok=True)
+    os.chmod(ROOT, 0o700)
+    con = sqlite3.connect(DB_PATH, timeout=15)
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS instances("
+        " id TEXT PRIMARY KEY, workdir TEXT NOT NULL,"
+        " port_base INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL)"
+    )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    con.commit()
+    return con
+
+
+def password(con):
+    row = con.execute(
+        "SELECT value FROM settings WHERE key='opencode_password'"
+    ).fetchone()
+    if row:
+        return row[0]
+    pw = secrets.token_hex(16)
+    con.execute(
+        "INSERT INTO settings(key,value) VALUES('opencode_password',?)", (pw,)
+    )
+    con.commit()
+    return pw
+
+
+def alloc_port(con):
+    used = {r[0] for r in con.execute("SELECT port_base FROM instances")}
+    for base in range(PORT_MIN, PORT_MAX - BLOCK + 2, BLOCK):
+        if base not in used:
+            return base
+    sys.exit("agent-tools: port space exhausted")
+
+
+def sanitize(p: Path):
+    name = re.sub(r"[^a-z0-9-]+", "-", p.name.lower()).strip("-") or "proj"
+    return name[:24]
+
+
+def new_id(con, workdir: Path):
+    stem = sanitize(workdir)
+    for _ in range(50):
+        iid = f"{stem}-{secrets.token_hex(2)}"
+        if not con.execute("SELECT 1 FROM instances WHERE id=?", (iid,)).fetchone():
+            return iid
+    sys.exit("agent-tools: id collision storm")
+
+
+def resolve(con, key):
+    ids = [r[0] for r in con.execute("SELECT id FROM instances").fetchall()]
+    hits = [i for i in ids if i == key or i.startswith(key) or i.split("-")[0] == key]
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        sys.exit(f"agent-tools: no instance matches '{key}'")
+    sys.exit(f"agent-tools: ambiguous '{key}': {', '.join(hits)}")
+
+
+def compose_dir(iid):
+    return ROOT / "instances" / iid
+
+
+def compose(iid, *args, check=True):
+    return sh(
+        ["docker", "compose", "-p", iid, "-f",
+         str(compose_dir(iid) / "docker-compose.yml"), *args],
+        check=check,
+    )
+
+
+def docker_state(iid):
+    r = sh(["docker", "inspect", "-f", "{{.State.Status}}", f"dev-{iid}"],
+           check=False, capture=True)
+    return r.stdout.strip() if r.returncode == 0 else "absent"
+
+
+def cmd_create(args):
+    con = db()
+    for sub in ("instances", "config", "cache"):
+        (ROOT / sub).mkdir(parents=True, exist_ok=True)
+    if not (ROOT / "jev-plugin").exists():
+        print(f"note: {ROOT}/jev-plugin missing; guardrail plugin mount will be empty")
+    workdir = Path(args.path).expanduser().resolve()
+    workdir.mkdir(parents=True, exist_ok=True)
+    iid = new_id(con, workdir)
+    pb = alloc_port(con)
+    inst = compose_dir(iid)
+    inst.mkdir(parents=True)
+    os.chmod(inst, 0o700)
+    npm_line = f"      NPM_CONFIG_REGISTRY: {NPM_REGISTRY}\n" if NPM_REGISTRY else ""
+    (inst / "docker-compose.yml").write_text(COMPOSE_TMPL.format(
+        image=IMAGE, iid=iid, port_base=pb, port_end=pb + BLOCK - 1,
+        workdir=workdir, root=ROOT, password=password(con), npm_line=npm_line,
+    ))
+    os.chmod(inst / "docker-compose.yml", 0o600)
+    (inst / "README.md").write_text(
+        f"# {iid}\nworkdir: {workdir}\nports: {pb}-{pb + BLOCK - 1}\n"
+        f"attach: agent-tools attach {iid}\n")
+    agents_md = workdir / "AGENTS.md"
+    agents_md.write_text(AGENTS_TMPL.format(
+        iid=iid, pb=pb, pe=pb + BLOCK - 1, ip=host_ip()))
+    con.execute(
+        "INSERT INTO instances VALUES(?,?,?,?)",
+        (iid, str(workdir), pb,
+         datetime.now(timezone.utc).isoformat(timespec="seconds")),
+    )
+    con.commit()
+    compose(iid, "up", "-d")
+    ip = host_ip()
+    print(f"created dev-{iid}  ports {pb}-{pb + BLOCK - 1}")
+    print(f"  web ui:  http://{ip}:{pb}  (user opencode, see agent-tools passwd)")
+    print(f"  attach:  agent-tools attach {iid}")
+    print(f"  agents:  {agents_md}")
+
+
+def cmd_list(_):
+    con = db()
+    rows = con.execute("SELECT id,workdir,port_base FROM instances"
+                       " ORDER BY port_base").fetchall()
+    if not rows:
+        print("no instances")
+        return
+    print(f"{'ID':<28} {'PORTS':<11} {'STATUS':<9} {'WORKDIR'}")
+    for iid, wd, pb in rows:
+        print(f"{iid:<28} {pb}-{pb + BLOCK - 1:<6} {docker_state(iid):<9} {wd}")
+
+
+def cmd_attach(args):
+    con = db()
+    iid = resolve(con, args.id)
+    os.execvp("docker", ["docker", "exec", "-it", f"dev-{iid}", "bash"])
+
+
+def cmd_reset(args):
+    con = db()
+    iid = resolve(con, args.id)
+    if args.wipe:
+        sh(["docker", "volume", "rm", f"{iid}-conda", f"{iid}-db"], check=False)
+        print(f"volumes wiped for {iid}")
+    compose(iid, "down", check=False)
+    compose(iid, "up", "-d")
+    print(f"reset dev-{iid} (conda {'wiped' if args.wipe else 'kept'})")
+
+
+def cmd_rm(args):
+    con = db()
+    iid = resolve(con, args.id)
+    compose(iid, "down", *(["--volumes"] if args.purge else []), check=False)
+    if args.purge:
+        sh(["docker", "volume", "rm", f"{iid}-conda", f"{iid}-db"], check=False)
+    shutil.rmtree(compose_dir(iid), ignore_errors=True)
+    con.execute("DELETE FROM instances WHERE id=?", (iid,))
+    con.commit()
+    print(f"removed {iid}{' (volumes purged)' if args.purge else ' (volumes kept)'}")
+
+
+def cmd_ports(_):
+    con = db()
+    rows = dict(con.execute("SELECT port_base,id FROM instances").fetchall())
+    for base in range(PORT_MIN, PORT_MAX - BLOCK + 2, BLOCK):
+        if base in rows:
+            print(f"{base}-{base + BLOCK - 1}  {rows[base]}")
+    total = (PORT_MAX - PORT_MIN + 1) // BLOCK
+    print(f"({len(rows)}/{total} blocks used, range {PORT_MIN}-{PORT_MAX})")
+
+
+def cmd_logs(args):
+    con = db()
+    iid = resolve(con, args.id)
+    sh(["docker", "exec", f"dev-{iid}", "tail", "-n", "40",
+        "/var/log/opencode-serve.log"])
+
+
+def cmd_passwd(_):
+    print("opencode password (shared by all instances):", password(db()))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="agent-tools")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("create")
+    c.add_argument("path")
+    c.set_defaults(fn=cmd_create)
+    sub.add_parser("list").set_defaults(fn=cmd_list)
+    a = sub.add_parser("attach")
+    a.add_argument("id")
+    a.set_defaults(fn=cmd_attach)
+    r = sub.add_parser("reset")
+    r.add_argument("id")
+    r.add_argument("--wipe", action="store_true")
+    r.set_defaults(fn=cmd_reset)
+    x = sub.add_parser("remove")
+    x.add_argument("id")
+    x.add_argument("--purge", action="store_true")
+    x.set_defaults(fn=cmd_rm)
+    sub.add_parser("ports").set_defaults(fn=cmd_ports)
+    l = sub.add_parser("logs")
+    l.add_argument("id")
+    l.set_defaults(fn=cmd_logs)
+    sub.add_parser("passwd").set_defaults(fn=cmd_passwd)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()
