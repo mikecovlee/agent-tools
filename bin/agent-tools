@@ -35,6 +35,10 @@ Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_NPM_REGISTRY  npm mirror for containers (default: upstream)
   AGENT_TOOLS_WEBUI_PORT  webui entry port       (default 8700)
   AGENT_TOOLS_WEBUI_BACKEND panel API port       (default 8711, loopback)
+  AGENT_TOOLS_PROJECTS_ROOT
+                         webui only: panel file-browser root, mounted
+                         read-only into the webui container. The local
+                         CLI never consults it (create takes any path).
 """
 
 import argparse
@@ -73,6 +77,9 @@ PORT_MIN, PORT_MAX = int(_m.group(1)), int(_m.group(2))
 NPM_REGISTRY = os.environ.get("AGENT_TOOLS_NPM_REGISTRY", "")
 WEBUI_PORT = os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8700")
 WEBUI_BACKEND = os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711")
+# Webui-only: root directory the panel's file browser may list (mounted
+# read-only into the webui container). The CLI itself accepts any path.
+PROJECTS_ROOT = os.environ.get("AGENT_TOOLS_PROJECTS_ROOT", "").strip()
 REPO = Path(__file__).resolve().parent.parent
 WEBUI_NAME = "agent-tools-webui"
 
@@ -385,7 +392,11 @@ def cmd_webui(args):
     compose = (REPO / "webui" / "docker-compose.yml.tmpl").read_text()
     compose = (compose.replace("__HOME__", str(ROOT))
                .replace("__REPO__", str(REPO))
-               .replace("__PORT__", WEBUI_PORT).replace("__BACKEND__", WEBUI_BACKEND))
+               .replace("__PORT__", WEBUI_PORT).replace("__BACKEND__", WEBUI_BACKEND)
+               .replace("__PROJECTS_ROOT__", PROJECTS_ROOT)
+               .replace("__PROJECTS_MOUNT__",
+                        f"      - {PROJECTS_ROOT}:{PROJECTS_ROOT}:ro\n"
+                        if PROJECTS_ROOT else ""))
     (wdir / "docker-compose.yml").write_text(compose)
     sh(["docker", "compose", "-p", "agent-tools-webui", "-f",
         str(wdir / "docker-compose.yml"), "up", "-d"])

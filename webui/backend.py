@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """agent-tools webui management API (loopback only; nginx exposes it under
-/panel/api/). Reads state via `agent-tools status --json` and performs
+/panel/api/). Reads state via `agent-tools status --json`, performs
 management actions by calling the agent-tools CLI itself, then regenerates
-the nginx instance map and hot-reloads nginx. Also serves /hubseed.js with
-the instance manifest inlined, so the app boots pre-seeded without any
-request of its own. Never returns the OpenCode web password. Stdlib only.
+the nginx instance map and hot-reloads nginx. Serves /hubseed.js with the
+instance manifest inlined (the app boots pre-seeded without a request of
+its own) and an optional directory browser bounded by
+AGENT_TOOLS_PROJECTS_ROOT. Never returns the OpenCode web password.
+Stdlib only.
 """
 
 import json
@@ -12,7 +14,7 @@ import os
 import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 ALLOWED = {"create", "reset", "regenerate", "remove", "logs", "ports"}
 
@@ -25,6 +27,20 @@ RENDER = os.environ.get(
 WEBUI = os.environ.get("AGENT_TOOLS_WEBUI_DIR", os.path.join(HOME, "webui"))
 NGINX = os.environ.get("AGENT_TOOLS_NGINX", "nginx")
 PORT = int(os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711"))
+# Optional browse/creation boundary for the panel (webui only; the local
+# CLI never consults this). Empty = no browsing, unrestricted paths.
+PROJECTS_ROOT = os.environ.get("AGENT_TOOLS_PROJECTS_ROOT", "").strip()
+
+
+def inside_projects_root(path):
+    """True when realpath(path) stays inside PROJECTS_ROOT (symlinks included)."""
+    if not PROJECTS_ROOT:
+        return True
+    try:
+        root = os.path.realpath(PROJECTS_ROOT)
+        return os.path.commonpath([root, os.path.realpath(path)]) == root
+    except (ValueError, OSError):
+        return False
 
 
 def run(cmd, timeout=240):
@@ -53,6 +69,8 @@ def do_action(body):
         path = str(body.get("path") or "").strip()
         if not path.startswith("/"):
             return 400, {"error": "create needs an absolute project path"}
+        if PROJECTS_ROOT and not inside_projects_root(path):
+            return 400, {"error": f"path must be inside {PROJECTS_ROOT}"}
         argv += ["create", path]
     elif op in ("reset", "remove"):
         if not iid:
@@ -115,14 +133,32 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path == "/panel/api/browse":
+            if not PROJECTS_ROOT:
+                return self._send(400, {"error": "AGENT_TOOLS_PROJECTS_ROOT not configured"})
+            root = os.path.realpath(PROJECTS_ROOT)
+            rel = parse_qs(urlparse(self.path).query).get("path", [""])[0]
+            target = os.path.realpath(os.path.join(root, rel.lstrip("/")))
+            try:
+                ok = os.path.commonpath([root, target]) == root
+            except ValueError:
+                ok = False
+            if not ok or not os.path.isdir(target):
+                return self._send(400, {"error": "path outside projects root"})
+            dirs = sorted(d for d in os.listdir(target)
+                          if not d.startswith(".")
+                          and os.path.isdir(os.path.join(target, d)))
+            return self._send(200, {"root": PROJECTS_ROOT, "path": rel, "dirs": dirs})
         if path == "/panel/api/state":
             rc, out = run([sys.executable, BIN, "status", "--json"], timeout=60)
             if rc != 0:
                 return self._send(500, {"error": out})
             try:
-                return self._send(200, json.loads(out))
+                data = json.loads(out)
             except Exception:
                 return self._send(500, {"error": "bad status json"})
+            data["projects_root"] = PROJECTS_ROOT
+            return self._send(200, data)
         self._send(404, {"error": "not found"})
 
     def do_POST(self):

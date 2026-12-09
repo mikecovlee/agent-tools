@@ -38,7 +38,6 @@ main{max-width:1120px;margin:0 auto;position:relative}
   box-shadow:0 6px 18px color-mix(in srgb,var(--g2) 50%,transparent)}
 .logo .ic{width:22px;height:22px;stroke-width:2.1}
 .name{font-size:18px;font-weight:800;letter-spacing:.01em;line-height:1.15}
-.tag{font-size:11px;color:var(--dim);letter-spacing:.05em}
 .tools{display:flex;gap:8px}
 .tbtn{display:inline-flex;align-items:center;gap:7px;font:inherit;font-size:13px;
   cursor:pointer;color:var(--tx);background:var(--panel);border:1px solid var(--line);
@@ -154,9 +153,19 @@ dialog menu{display:flex;justify-content:flex-end;padding:10px 14px;margin:0;
 @media(max-width:700px){
   th,td{padding:11px 12px}
   .col-dir{display:none}
-  .brand .tag{display:none}
   .act{flex-wrap:wrap}
 }
+
+/* ---- file browser ---- */
+.browsepath{padding:10px 18px;color:var(--dim);font-size:12.5px;
+  border-bottom:1px solid var(--line);word-break:break-all}
+.browselist{max-height:52vh;overflow:auto}
+.browselist button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+  background:none;border:none;border-bottom:1px solid var(--line);color:var(--tx);
+  font:inherit;font-size:13px;padding:10px 18px;cursor:pointer}
+.browselist button:hover{background:color-mix(in srgb,var(--acc) 9%,var(--panel))}
+.browselist button .ic{color:var(--warn)}
+.browselist .empty{padding:16px 18px;justify-content:flex-start}
 </style>
 </head>
 <body>
@@ -180,17 +189,13 @@ dialog menu{display:flex;justify-content:flex-end;padding:10px 14px;margin:0;
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></symbol>
 <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
-<symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
 </defs></svg>
 
 <main>
 <div class="topbar">
   <div class="brand">
     <div class="logo"><svg class="ic"><use href="#i-logo"/></svg></div>
-    <div>
-      <div class="name">Agent Tools</div>
-      <div class="tag" data-i18n="tagline"></div>
-    </div>
+    <div class="name">Agent Tools</div>
   </div>
   <div class="tools">
     <a class="console" id="consoleBtn" target="_blank" rel="noopener"><svg class="ic"><use href="#i-terminal"/></svg><span data-i18n="console"></span></a>
@@ -217,6 +222,7 @@ dialog menu{display:flex;justify-content:flex-end;padding:10px 14px;margin:0;
 <form id="cform">
 <label class="inputwrap"><svg class="ic"><use href="#i-folder"/></svg>
 <input id="cpath" type="text" data-i18n-ph="pathPh" required></label>
+<button type="button" class="tbtn" id="browseBtn" style="display:none"><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="browse"></span></button>
 <button type="submit" class="create"><svg class="ic"><use href="#i-plus"/></svg><span data-i18n="create"></span></button>
 </form>
 </div>
@@ -227,27 +233,40 @@ dialog menu{display:flex;justify-content:flex-end;padding:10px 14px;margin:0;
 <dialog id="logs"><h3><svg class="ic"><use href="#i-terminal"/></svg><span id="logtitle"></span></h3>
 <pre id="logbody"></pre>
 <menu><button class="tbtn" data-i18n="close" onclick="logs.close()"></button></menu></dialog>
+
+<dialog id="browse"><h3><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="browseTitle"></span></h3>
+<div class="browsepath" id="browsePath"></div>
+<div class="browselist" id="browseList"></div>
+<menu>
+<button class="tbtn" id="browseUp"><svg class="ic"><use href="#i-reset"/></svg><span data-i18n="up"></span></button>
+<button class="tbtn" id="browseSelect"><svg class="ic"><use href="#i-check"/></svg><span data-i18n="select"></span></button>
+<button class="tbtn" data-i18n="close" onclick="browse.close()"></button>
+</menu></dialog>
 </main>
 <script>
 const I18N={
- en:{tagline:"per-project dev containers",instances:"Instances",newInst:"New instance",
+ en:{instances:"Instances",newInst:"New instance",
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
   console:"Open OpenCode console",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
+  browse:"Browse",browseTitle:"Select project directory",up:"Up",
+  select:"Select this folder",emptyDir:"(empty directory)",
   footer:"auto-refresh 6s · the console is the hub: every project listed in one window",
-  noInst:"No instances yet",unreach:"backend unreachable",blocks:"blocks",image:"image",host:"host",ports:"ports",
+  noInst:"No instances yet",unreach:"backend unreachable",
   running:"running",stopped:"stopped",webUp:"web up",webDown:"web down",
   typeConfirm:"Type the instance id to confirm {op}:",cancelled:"{op} cancelled",
   purge:"Also PURGE volumes (sessions + conda env)?",done:"done",failed:"failed",
   absPath:"absolute path required",toLight:"Light",toDark:"Dark"},
- zh:{tagline:"每项目独立开发容器",instances:"实例",newInst:"新建实例",
+ zh:{instances:"实例",newInst:"新建实例",
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
   console:"打开 OpenCode 控制台",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
+  browse:"浏览",browseTitle:"选择项目目录",up:"上一级",
+  select:"选择此目录",emptyDir:"（空目录）",
   footer:"6 秒自动刷新 · 控制台即 hub：全部项目同窗并列",
-  noInst:"暂无实例",unreach:"后端不可达",blocks:"区块",image:"镜像",host:"主机",ports:"端口",
+  noInst:"暂无实例",unreach:"后端不可达",
   running:"运行中",stopped:"已停止",webUp:"Web 在线",webDown:"Web 离线",
   typeConfirm:"请输入实例 ID 以确认{op}：",cancelled:"已取消{op}",
   purge:"是否同时清除数据卷（会话 + conda 环境）？",done:"完成",failed:"失败",
@@ -255,6 +274,7 @@ const I18N={
 
 const $=s=>document.querySelector(s);
 const ic=(n,cls="ic")=>`<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let lang=localStorage.getItem("at-lang")||((navigator.language||"").startsWith("zh")?"zh":"en");
 let theme=localStorage.getItem("at-theme")||(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");
 const t=(k,v)=>{let s=I18N[lang][k]||I18N.en[k]||k;for(const p in v||{})s=s.replace("{"+p+"}",v[p]);return s;};
@@ -273,7 +293,7 @@ $("#themeBtn").onclick=()=>{theme=theme==="dark"?"light":"dark";localStorage.set
 
 const sp=(icon,on,label,oc,fc)=>`<span class="sp ${on?(oc||'ok'):(fc||'bad')}">${ic(icon)} ${label}</span>`;
 function msg(x,ok){const m=$("#msg");m.className=ok?'ok':'err';
-  m.innerHTML=(ok?ic('check'):ic('alert'))+"<span>"+x+"</span>";
+  m.innerHTML=(ok?ic('check'):ic('alert'))+"<span>"+esc(x)+"</span>";
   clearTimeout(m._t);m._t=setTimeout(()=>m.className='',9000);}
 
 async function api(body){
@@ -309,12 +329,12 @@ function row(i){
   const tr=document.createElement('tr');
   const run=i.docker==='running';
   tr.innerHTML=`
-   <td><div class="id">${i.id}</div><div class="ports">${ic('ports')}${i.ports}</div></td>
+   <td><div class="id">${esc(i.id)}</div><div class="ports">${ic('ports')}${esc(i.ports)}</div></td>
    <td><div class="sts">
      ${sp('box',run,run?t('running'):t('stopped'),'bl','bad')}
      ${sp('signal',i.serve,i.serve?t('webUp'):t('webDown'),'ok',run?'bad':'idle')}
    </div></td>
-   <td class="wd col-dir">${i.workdir}</td>
+   <td class="wd col-dir">${esc(i.workdir)}</td>
    <td><div class="act">
      <button class="gicon logs" data-a="logs" title="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" title="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
@@ -332,12 +352,9 @@ async function load(){
   let d;
   try{d=await (await fetch('/panel/api/state')).json();}
   catch(e){$("#meta").innerHTML=`<span class="chip">${ic('alert')} ${t('unreach')}</span>`;return;}
-  if(d.error){$("#meta").innerHTML=`<span class="chip">${ic('alert')} ${d.error}</span>`;return;}
-  $("#meta").innerHTML=
-    `<span class="chip">${ic('layers')} <b>${d.instances.length}/${d.total_blocks}</b> ${t('blocks')}</span>`+
-    `<span class="chip">${ic('ports')} ${t('ports')} <b>${d.port_range}</b></span>`+
-    `<span class="chip">${ic('box')} ${t('image')} <b>${d.image}</b></span>`+
-    `<span class="chip">${ic('globe')} ${t('host')} <b>${d.host}</b></span>`;
+  $("#meta").innerHTML=d.error?`<span class="chip">${ic('alert')} ${esc(d.error)}</span>`:``;
+  browseRoot=d.projects_root||"";
+  $("#browseBtn").style.display=browseRoot?"":"none";
   const cb=$("#consoleBtn");
   if(d.instances.length){cb.href="/";cb.classList.remove("off");}
   else{cb.removeAttribute("href");cb.classList.add("off");}
@@ -347,11 +364,33 @@ async function load(){
   if(!d.instances.length)tb.innerHTML=`<tr><td colspan=4><div class="empty">${ic('box')} ${t('noInst')}</div></td></tr>`;
 }
 
+/* ---- file browser (only when the backend has a projects root) ---- */
+let browseRoot="",bpath="";
+async function loadBrowse(){
+  let d;
+  try{d=await (await fetch('/panel/api/browse?path='+encodeURIComponent(bpath))).json();}
+  catch(e){msg(t('unreach'),false);return;}
+  if(d.error){msg(d.error,false);return;}
+  browseRoot=d.root;
+  $("#browsePath").textContent=d.root+(d.path?"/"+d.path:"");
+  const el=$("#browseList");el.replaceChildren();
+  if(!d.dirs.length){el.innerHTML=`<div class="empty">${t('emptyDir')}</div>`;}
+  for(const name of d.dirs){
+    const b=document.createElement('button');b.type='button';
+    b.innerHTML=ic('folder')+`<span>${esc(name)}</span>`;
+    b.onclick=()=>{bpath=bpath?bpath+"/"+name:name;loadBrowse();};
+    el.appendChild(b);
+  }
+}
+$("#browseBtn").onclick=()=>{bpath="";loadBrowse();browse.showModal();};
+$("#browseUp").onclick=()=>{const i=bpath.lastIndexOf("/");bpath=i<0?"":bpath.slice(0,i);loadBrowse();};
+$("#browseSelect").onclick=()=>{$("#cpath").value=browseRoot+(bpath?"/"+bpath:"");browse.close();};
+
 $("#cform").onsubmit=e=>{
   e.preventDefault();
   const p=$("#cpath").value.trim();
   if(!p.startsWith('/'))return msg(t('absPath'),false);
-  act({op:'create',path:p},e.currentTarget);
+  act({op:'create',path:p},$("#cform button[type=submit]"));
   $("#cpath").value='';
 };
 

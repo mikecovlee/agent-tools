@@ -77,6 +77,11 @@ http://HOST:8700/               the OpenCode console: the app's own hub UI
 http://HOST:8700/instances/ID/  instance ID as a server base (path-preserved)
 ```
 
+With `AGENT_TOOLS_PROJECTS_ROOT` set, the panel's "New instance" form gets a
+file browser bounded to that directory (symlink/path traversal are rejected,
+and panel-created projects must live inside it). The directory is mounted
+read-only into the webui container at `webui up` time.
+
 ### How the hub works
 
 opencode's web app must own the origin root, so instances are NOT mounted
@@ -131,6 +136,7 @@ Via environment or `$AGENT_TOOLS_HOME/.env`:
 | `AGENT_TOOLS_NPM_REGISTRY` | *(upstream)* | npm mirror injected into instances |
 | `AGENT_TOOLS_WEBUI_PORT` | `8700` | webui entry port (panel + console) |
 | `AGENT_TOOLS_WEBUI_BACKEND` | `8711` | panel API port (loopback only) |
+| `AGENT_TOOLS_PROJECTS_ROOT` | *(unset)* | webui only: panel file-browser root, mounted read-only into the webui container; panel `create` stays inside it. The CLI never consults this (`create` takes any path) |
 
 ## Conventions
 
