@@ -74,6 +74,8 @@ http://HOST:8700/panel/      management dashboard (create/reset/regenerate/
                              remove/logs, live state, typed confirmations;
                              zh/en + light/dark toggles)
 http://HOST:8700/?f=ID       instance ID bound to THIS browser tab
+http://HOST:8700/instances/ID/  instance ID as an Add-server base (hub
+                             view: one window aggregates every project)
 http://HOST:8700/            fallback: the last-focused instance (cookie)
 http://HOST:8700/switch/ID   legacy alias: sets the focus cookie, then /
 ```
@@ -96,6 +98,12 @@ from any running instance — same image, byte-identical files.
 Notes:
 - Multiple tabs, multiple instances, one port: each tab keeps its own
   instance across reloads; a mark-less tab follows the last focus cookie.
+- **Instance hub**: because `/instances/<id>/` is a path-preserving server
+  base (opencode's own Add-server model joins `api/...` onto it), the hub
+  UI aggregates EVERY project in one window. `webui/hubseed.js` seeds the
+  app's connection store (`localStorage["opencode.global.dat:server"]`)
+  from `/instances/manifest.json` before boot, so no manual "Add server"
+  is ever needed; seeding is idempotent and preserves user-added entries.
 - With cookies fully blocked the shim still pins fetch/XHR/SSE/WS per tab;
   only bare asset loads (served from the pool) and plain `/` visits lose
   their hint.

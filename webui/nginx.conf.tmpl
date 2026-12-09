@@ -56,6 +56,10 @@ http {
     # so any running instance may serve them — kills the load-order race.
     map $aport $assetport { default $aport; "" __FALLBACKPB__; }
 
+    # /instances/<iid>/ route for the app's native multi-server hub
+    map $hubid $hubport { default ""; __MAP__ }
+    map $hubsse $eventport { default ""; __MAP__ }
+
     gzip on;
     gzip_types text/css application/javascript application/json;
 
@@ -70,6 +74,10 @@ http {
             try_files /dashboard.html =500;
         }
         location = /tabshim.js {
+            root __WEBROOT__;
+            add_header Cache-Control "no-cache";
+        }
+        location = /hubseed.js {
             root __WEBROOT__;
             add_header Cache-Control "no-cache";
         }
@@ -107,6 +115,36 @@ http {
             proxy_set_header Authorization "__AUTH__";
         }
 
+        # ---- instance hub: /instances/<iid>/ (native Add-server bases) ----
+        location = /instances/manifest.json {
+            root __WEBROOT__;
+            default_type application/json;
+            add_header Cache-Control "no-store";
+        }
+        location ~ "^/instances/(?<hubsse>[^/]+)/api/event$" {
+            if ($eventport = "") { return 404; }
+            proxy_http_version 1.1;
+            proxy_pass http://127.0.0.1:$eventport/api/event;
+            proxy_set_header Host $host;
+            proxy_set_header Authorization "__AUTH__";
+            proxy_set_header Connection '';
+            proxy_buffering off;
+            proxy_cache off;
+            proxy_read_timeout 7d;
+            proxy_send_timeout 7d;
+        }
+        location ~ "^/instances/(?<hubid>[^/]+)/(?<rest>.*)$" {
+            if ($hubport = "") { return 404; }
+            proxy_http_version 1.1;
+            proxy_pass http://127.0.0.1:$hubport/$rest$is_args$args;
+            proxy_set_header Host $host;
+            proxy_set_header Authorization "__AUTH__";
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_read_timeout 7d;
+            proxy_send_timeout 7d;
+        }
+
         # ---- everything else: the focused instance ----
         location / {
             set $prc "$i_arg$navx$nav2$cookix";
@@ -128,7 +166,7 @@ http {
             proxy_redirect off;
             # per-tab instance binding shim, loaded before the app bundle
             sub_filter_once off;
-            sub_filter '</head>' '<script src=/tabshim.js></script></head>';
+            sub_filter '</head>' '<script src=/tabshim.js></script><script src=/hubseed.js></script></head>';
         }
     }
 }

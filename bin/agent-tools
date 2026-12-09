@@ -24,6 +24,9 @@ must live at the origin root, so instances are bound per browser tab:
     /panel/          management dashboard
     /?f=<ID>         instance <ID> pinned to that tab (sessionStorage +
                      X-Instance header / ?f marks; cookie as fallback)
+    /instances/<ID>/ instance <ID> as an Add-server base; hubseed.js seeds
+                     the app's own server list so one window shows all
+                     projects (path-preserving, auth injected by nginx)
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)
@@ -333,7 +336,7 @@ def _render_webui():
     out = ROOT / "webui"
     out.mkdir(parents=True, exist_ok=True)
     sh([sys.executable, str(REPO / "webui" / "render.py"), "--port", WEBUI_PORT,
-        "--backend", WEBUI_BACKEND, "--out", str(out)])
+        "--backend", WEBUI_BACKEND, "--host", host_ip(), "--out", str(out)])
 
 
 def _webui_reload_hook():

@@ -16,6 +16,7 @@ import base64
 import os
 import re
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -61,6 +62,7 @@ def main():
     ap = argparse.ArgumentParser(prog="agent-tools-webui-render")
     ap.add_argument("--port", default=os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8700"))
     ap.add_argument("--backend", default=os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711"))
+    ap.add_argument("--host", default="", help="host used in /instances manifest URLs")
     ap.add_argument("--out", default=str(home() / "webui"))
     args = ap.parse_args()
 
@@ -87,18 +89,32 @@ def main():
         .replace("__WEBROOT__", "/webui")
     )
 
+    # connection manifest consumed by webui/hubseed.js: every instance as an
+    # http server base reachable through the SAME single entry point.
+    host = os.environ.get("AGENT_TOOLS_HOST") or args.host or ""
+    if not host:
+        r = subprocess.run(["hostname", "-I"], capture_output=True, text=True)
+        host = r.stdout.split()[0] if r.stdout.split() else "127.0.0.1"
+    servers = [{"iid": iid, "displayName": iid,
+                "url": f"http://{host}:{args.port}/instances/{iid}/"}
+               for iid, _ in inst]
+    import json as _json
+
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
-    os.chmod(out, 0o755)  # nginx workers must traverse it to serve shim.js
+    os.chmod(out, 0o755)  # nginx workers must traverse it to serve the shims
+    (out / "instances").mkdir(exist_ok=True)
+    (out / "instances" / "manifest.json").write_text(_json.dumps({"servers": servers}))
     target = out / "nginx.conf"
     target.write_text(conf)
     os.chmod(target, 0o600)
     dash = HERE / "dashboard.html"
     if dash.exists():
         (out / "dashboard.html").write_text(dash.read_text())
-    shim = HERE / "tabshim.js"
-    if shim.exists():
-        (out / "tabshim.js").write_text(shim.read_text())
+    for name in ("tabshim.js", "hubseed.js"):
+        src = HERE / name
+        if src.exists():
+            (out / name).write_text(src.read_text())
     print(f"rendered {target.name} for {len(inst)} instance(s) on port {args.port}")
 
 
