@@ -1,3 +1,12 @@
+/* Seeds the app's server-connection store from /instances/manifest.json
+ * BEFORE the bundle boots. The manifest carries ids/names only; every URL
+ * is derived from location.origin, so the same hub works unchanged from
+ * the LAN IP, a tunnel domain, or any other entry point.
+ *
+ * The fetch is a synchronous XHR on purpose: seeding must finish before
+ * the app bundle runs, and this one tiny same-origin request is the
+ * simplest way to guarantee that. (Deprecated API, but universally
+ * supported; async alternatives would need SSI or a dynamic script.) */
 (function () {
   "use strict";
   if (location.pathname.indexOf("/panel") === 0) return;
@@ -19,7 +28,9 @@
         c.http.url.indexOf(location.host) >= 0;
     };
     var want = servers.map(function (s) {
-      return { type: "http", http: { url: s.url }, displayName: s.displayName || s.iid };
+      return { type: "http",
+               http: { url: location.origin + "/instances/" + s.iid + "/" },
+               displayName: s.displayName || s.iid };
     });
     var merged = want.concat(list.filter(function (c) { return !isOurs(c); }));
     var hidden = (store.hidden && typeof store.hidden === "object") ? store.hidden : {};

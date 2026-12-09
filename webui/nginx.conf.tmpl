@@ -17,12 +17,13 @@ http {
     # project is reached the app's own way: as a server connection under
     # /instances/<iid>/ — a path-preserved base the SDK joins api/... onto.
     # webui/hubseed.js (injected below) seeds those connections from
-    # /instances/manifest.json before the app boots, excluding the pool
-    # primary, which the app already shows as its local server.
+    # /instances/manifest.json before the app boots — every instance,
+    # with the app's implicit local entry hidden so the list reads as
+    # uniformly named instances. URLs are derived from the page origin.
     #
     #   /panel/               management dashboard (static + backend)
     #   /instances/<iid>/     server base for instance <iid>
-    #   /instances/manifest   connection list (render.py-generated)
+    #   /instances/manifest.json  connection list (render.py-generated)
     #   everything else       pool: first live instance
     #
     # The shared OpenCode web password is injected here, never sent to

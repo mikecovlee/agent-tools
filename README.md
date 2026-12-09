@@ -91,7 +91,10 @@ those connections from `/instances/manifest.json` before first paint, so
 no manual "Add server" is ever needed. Seeding is idempotent, covers every
 instance (the app's implicit local entry — the pool primary — is marked
 `hidden` in the same store so the list reads as uniformly named instances),
-and preserves user-added entries. `render.py` regenerates nginx maps, the
+and preserves user-added entries. The manifest carries ids/names only —
+connection URLs are derived from the page origin in the browser, so the
+same hub works unchanged from the LAN IP or a tunnel domain.
+`render.py` regenerates nginx maps, the
 pool and the manifest from the sqlite registry; `create` / `remove` /
 `regenerate` hot-reload a running webui automatically (`agent-tools webui
 reload` by hand also works).
@@ -124,7 +127,7 @@ Via environment or `$AGENT_TOOLS_HOME/.env`:
 | `AGENT_TOOLS_BLOCK` | `10` | ports per instance |
 | `AGENT_TOOLS_HOST` | first `hostname -I` | host IP shown in URLs |
 | `AGENT_TOOLS_NPM_REGISTRY` | *(upstream)* | npm mirror injected into instances |
-| `AGENT_TOOLS_WEBUI_PORT` | `8700` | webui entry port (panel + focused app) |
+| `AGENT_TOOLS_WEBUI_PORT` | `8700` | webui entry port (panel + console) |
 | `AGENT_TOOLS_WEBUI_BACKEND` | `8711` | panel API port (loopback only) |
 
 ## Conventions

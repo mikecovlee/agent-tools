@@ -334,7 +334,7 @@ def _render_webui():
     out = ROOT / "webui"
     out.mkdir(parents=True, exist_ok=True)
     sh([sys.executable, str(REPO / "webui" / "render.py"), "--port", WEBUI_PORT,
-        "--backend", WEBUI_BACKEND, "--host", host_ip(), "--out", str(out)])
+        "--backend", WEBUI_BACKEND, "--out", str(out)])
 
 
 def _webui_reload_hook():
@@ -385,13 +385,12 @@ def cmd_webui(args):
     compose = (REPO / "webui" / "docker-compose.yml.tmpl").read_text()
     compose = (compose.replace("__HOME__", str(ROOT))
                .replace("__REPO__", str(REPO))
-               .replace("__HOST__", host_ip())
                .replace("__PORT__", WEBUI_PORT).replace("__BACKEND__", WEBUI_BACKEND))
     (wdir / "docker-compose.yml").write_text(compose)
     sh(["docker", "compose", "-p", "agent-tools-webui", "-f",
         str(wdir / "docker-compose.yml"), "up", "-d"])
     print(f"webui up: http://{host_ip()}:{WEBUI_PORT}/  (panel at /panel/, "
-          f"instances via /switch/<id>)")
+          f"instances via /instances/<id>/)")
 
 
 def serve_up(port):
