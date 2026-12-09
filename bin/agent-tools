@@ -248,7 +248,14 @@ def cmd_list(_):
 def cmd_attach(args):
     con = db()
     iid = resolve(con, args.id)
-    os.execvp("docker", ["docker", "exec", "-it", f"dev-{iid}", "bash"])
+    row = con.execute(
+        "SELECT port_base FROM instances WHERE id=?", (iid,)
+    ).fetchone()
+    if args.shell:
+        os.execvp("docker", ["docker", "exec", "-it", f"dev-{iid}", "bash"])
+    os.execvp("docker", ["docker", "exec", "-it", "-w", "/workspace",
+                         f"dev-{iid}", "opencode",
+                         "--server", f"http://127.0.0.1:{row[0]}"])
 
 
 def cmd_reset(args):
@@ -304,6 +311,8 @@ def main():
     sub.add_parser("list").set_defaults(fn=cmd_list)
     a = sub.add_parser("attach")
     a.add_argument("id")
+    a.add_argument("--shell", action="store_true",
+                   help="plain bash instead of the opencode TUI")
     a.set_defaults(fn=cmd_attach)
     r = sub.add_parser("reset")
     r.add_argument("id")

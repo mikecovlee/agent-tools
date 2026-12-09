@@ -50,7 +50,7 @@ $AGENT_TOOLS_HOME/            (default ~/agent-tools, mode 700)
 ```
 agent-tools create <PATH>        # new dev container for a project dir
 agent-tools list                 # ID | PORTS | STATUS | WORKDIR
-agent-tools attach <ID>          # interactive bash (unique prefix ok)
+agent-tools attach <ID>          # opencode TUI (--shell for plain bash)
 agent-tools reset <ID> [--wipe]  # rebuild container; --wipe drops volumes
 agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
 agent-tools ports                # port block map
