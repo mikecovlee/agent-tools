@@ -232,7 +232,7 @@ const I18N={
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   open:"Open",logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
-  footer:"auto-refresh 6s · Open launches in a new tab · one focused instance per browser profile",
+  footer:"auto-refresh 6s · Open launches a new tab · each tab focuses its own instance (parallel OK)",
   noInst:"No instances yet",unreach:"backend unreachable",blocks:"blocks",image:"image",host:"host",ports:"ports",
   running:"running",stopped:"stopped",webUp:"web up",webDown:"web down",
   typeConfirm:"Type the instance id to confirm {op}:",cancelled:"{op} cancelled",
@@ -242,7 +242,7 @@ const I18N={
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   open:"打开",logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
-  footer:"6 秒自动刷新 · “打开”在新标签页启动 · 一个浏览器档同时只聚焦一个实例",
+  footer:"6 秒自动刷新 · “打开”在新标签页启动 · 每个标签页各自聚焦一个实例（可并行）",
   noInst:"暂无实例",unreach:"后端不可达",blocks:"区块",image:"镜像",host:"主机",ports:"端口",
   running:"运行中",stopped:"已停止",webUp:"Web 在线",webDown:"Web 离线",
   typeConfirm:"请输入实例 ID 以确认{op}：",cancelled:"已取消{op}",
@@ -312,7 +312,7 @@ function row(i){
    </div></td>
    <td class="wd col-dir">${i.workdir}</td>
    <td><div class="act">
-     <a class="open" target="_blank" rel="noopener" href="/switch/${encodeURIComponent(i.id)}">${ic('open')} ${t('open')}</a>
+     <a class="open" target="_blank" rel="noopener" href="/?f=${encodeURIComponent(i.id)}">${ic('open')} ${t('open')}</a>
      <button class="gicon logs" data-a="logs" title="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" title="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
      <button class="gicon reset" data-a="reset" title="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>

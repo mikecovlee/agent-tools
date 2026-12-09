@@ -20,9 +20,10 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
 
 The webui runs as one container (nginx + a small python panel API) exposing
 every instance's own OpenCode web UI behind a single port. The OpenCode app
-must live at the origin root, so instances are focused with a cookie:
+must live at the origin root, so instances are bound per browser tab:
     /panel/          management dashboard
-    /switch/<ID>     enter an instance (sets the focus cookie)
+    /?f=<ID>         instance <ID> pinned to that tab (sessionStorage +
+                     X-Instance header / ?f marks; cookie as fallback)
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)

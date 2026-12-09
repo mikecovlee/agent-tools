@@ -72,12 +72,15 @@ def main():
     for iid, _ in inst:
         if not ident.match(iid):
             sys.exit(f"render: refusing unsafe instance id in map: {iid!r}")
+    entries = " ".join(f'"{iid}" "{iid}";' for iid, _ in inst)
     mapping = " ".join(f'"{iid}" {pb};' for iid, pb in inst)
     auth = "Basic " + base64.b64encode(f"opencode:{pw}".encode()).decode()
 
     tmpl = (HERE / "nginx.conf.tmpl").read_text()
     conf = (
-        tmpl.replace("__MAP__", mapping)
+        tmpl.replace("__ENTRIES__", entries)
+        .replace("__MAP__", mapping)
+        .replace("__FALLBACKPB__", str(inst[0][1]) if inst else "1")
         .replace("__AUTH__", auth)
         .replace("__PORT__", str(args.port))
         .replace("__BACKEND__", str(args.backend))
@@ -93,6 +96,9 @@ def main():
     dash = HERE / "dashboard.html"
     if dash.exists():
         (out / "dashboard.html").write_text(dash.read_text())
+    shim = HERE / "tabshim.js"
+    if shim.exists():
+        (out / "tabshim.js").write_text(shim.read_text())
     print(f"rendered {target.name} for {len(inst)} instance(s) on port {args.port}")
 
 

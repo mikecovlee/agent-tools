@@ -73,10 +73,9 @@ ports, subdomains or TLS names needed (works with one plain HTTP tunnel):
 http://HOST:8700/panel/      management dashboard (create/reset/regenerate/
                              remove/logs, live state, typed confirmations;
                              zh/en + light/dark toggles)
-http://HOST:8700/switch/ID   focus that instance for this browser (cookie)
-http://HOST:8700/            the focused instance's OpenCode web UI, at the
-                             origin root its router requires — assets, REST,
-                             SSE and PTY websockets all pass through nginx
+http://HOST:8700/?f=ID       instance ID bound to THIS browser tab
+http://HOST:8700/            fallback: the last-focused instance (cookie)
+http://HOST:8700/switch/ID   legacy alias: sets the focus cookie, then /
 ```
 
 The shared OpenCode web password is injected by nginx (`Authorization` header
@@ -85,11 +84,21 @@ map and auth header are regenerated from the sqlite registry by
 `webui/render.py`; `create` / `remove` / `regenerate` hot-reload a running
 webui automatically (`agent-tools webui reload` also works by hand).
 
+How tab binding works: opening `/?f=ID` redirects once to seed a focus
+cookie, then `webui/tabshim.js` (injected into the app HTML before the
+bundle) pins the id to that tab's `sessionStorage` — which browsers isolate
+per tab — and marks everything the app sends afterwards: `fetch`/XHR get an
+`X-Instance` header, `EventSource`/WebSocket get `?f=` (no custom headers
+there). nginx routes with precedence **header > arg > cookie**; unknown ids
+always land back on the panel. Unmarked static assets (`/_assets/…`) come
+from any running instance — same image, byte-identical files.
+
 Notes:
-- One browser profile focuses **one instance at a time** (focus is a cookie;
-  the OpenCode app insists on living at the origin root, so path-prefix
-  hosting of several instances is not possible — see opencode#61624 for
-  native `--base-path`). Use a second browser/incognito for parallel views.
+- Multiple tabs, multiple instances, one port: each tab keeps its own
+  instance across reloads; a mark-less tab follows the last focus cookie.
+- With cookies fully blocked the shim still pins fetch/XHR/SSE/WS per tab;
+  only bare asset loads (served from the pool) and plain `/` visits lose
+  their hint.
 - The panel and API have **no built-in auth**: put whatever authentication
   your entry point provides in front (reverse proxy, VPN, tunnel).
   On a trusted LAN it is meant to be open.
