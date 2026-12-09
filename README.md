@@ -51,6 +51,7 @@ $AGENT_TOOLS_HOME/            (default ~/agent-tools, mode 700)
 agent-tools create <PATH>        # new dev container for a project dir
 agent-tools list                 # ID | PORTS | STATUS | WORKDIR
 agent-tools attach <ID>          # opencode TUI (--shell for plain bash)
+agent-tools regenerate <ID>      # rewrite compose from current template + recreate
 agent-tools reset <ID> [--wipe]  # rebuild container; --wipe drops volumes
 agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
 agent-tools ports                # port block map
@@ -75,6 +76,12 @@ Via environment or `$AGENT_TOOLS_HOME/.env`:
 
 - Instance ID: `<dirname>-<4hex>`; container `dev-<ID>`;
   volumes `<ID>-conda`, `<ID>-db`.
+- The project directory passed to `create` is mounted at
+  `/workspace/<dirname>` (basename). `/workspace` itself is the
+  container's own layer: the generated `AGENTS.md` contract lives there
+  and never inside a project directory.
+- `regenerate` re-renders an instance's compose file from the current
+  template and recreates the container; ids, ports and volumes are kept.
 - Within each port block, the first port is the auto-started
   `opencode serve` (Web UI/API, HTTP basic auth user `opencode`);
   the remaining ports are free for project services (bind `0.0.0.0`).

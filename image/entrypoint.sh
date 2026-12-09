@@ -20,4 +20,27 @@ if [ -n "${AGENT_SERVE_PORT:-}" ]; then
     >>/var/log/opencode-serve.log 2>&1 &
 fi
 
+# container-level contract file (never inside a mounted project)
+if [ -n "${AGENT_ID:-}" ]; then
+  pe=$((AGENT_SERVE_PORT + 9))
+  cat > /workspace/AGENTS.md <<MD
+# ${AGENT_ID} — container contract (generated at start; this file
+lives in the container layer, not in any project)
+
+- /workspace layout: mounted project(s): ${AGENT_SUBDIR}
+- **Ports**: ${AGENT_PORTS} belong to THIS container ONLY.
+  - ${AGENT_SERVE_PORT} is the built-in OpenCode Web UI/API (auto-started):
+    http://${AGENT_HOST}:${AGENT_SERVE_PORT} (user \`opencode\`, shared
+    password: agent-tools passwd on the host)
+  - the rest are free for project services; they MUST bind 0.0.0.0.
+  - ports outside ${AGENT_PORTS} belong to other instances - do not use.
+- **Toolchains**: conda (/opt/conda, persistent), node/npm, gcc/g++/cmake,
+  git. Python via \`conda\`, never apt.
+- **OpenCode TUI**: \`opencode --server http://127.0.0.1:${AGENT_SERVE_PORT}\`
+- **Config**: ~/.config/opencode is re-materialized from a read-only
+  shared source at every start; container-side edits never reach the
+  host. Guardrail plugins (jev, cc-safety-net) are active.
+MD
+fi
+
 exec "$@"

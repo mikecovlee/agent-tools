@@ -11,6 +11,7 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
   agent-tools attach <ID>            interactive shell
   agent-tools reset <ID> [--wipe]    rebuild container (--wipe drops volumes)
   agent-tools remove <ID> [--purge]      destroy instance (--purge drops volumes)
+  agent-tools regenerate <ID>        rewrite compose + recreate (volumes kept)
   agent-tools ports                  port block map
   agent-tools logs <ID>              background opencode serve log
   agent-tools passwd                 shared opencode web password
@@ -70,10 +71,14 @@ COMPOSE_TMPL = """services:
     environment:
       OPENCODE_PASSWORD: "{password}"
       AGENT_SERVE_PORT: "{port_base}"
+      AGENT_ID: "{iid}"
+      AGENT_PORTS: "{port_base}-{port_end}"
+      AGENT_HOST: "{ip}"
+      AGENT_SUBDIR: "{sub}"
 {npm_line}    ports:
       - "{port_base}-{port_end}:{port_base}-{port_end}"
     volumes:
-      - {workdir}:/workspace
+      - {workdir}:/workspace/{sub}
       - {iid}-db:/root/.local/share/opencode
       - {iid}-conda:/opt/conda
       - {root}/config:/opt/agent/config:ro
@@ -85,20 +90,22 @@ volumes:
   {iid}-conda:
 """
 
-AGENTS_TMPL = """# dev-{iid} — environment contract
+AGENTS_TMPL = """# {iid} — container contract (generated at start; this file
+lives in the container layer, not in any project)
 
-- **Ports**: {pb}-{pe} belong to this container ONLY.
-  - {pb} is reserved for the built-in OpenCode Web UI/API (auto-started).
-  - Host access: http://{ip}:<port> — services MUST bind 0.0.0.0.
-- **Toolchains**: conda (in /opt/conda, persistent volume), node/npm,
-  gcc/g++/cmake, git. Python via `conda`, never the system apt.
-- **OpenCode**: Web UI at http://{ip}:{pb} (user `opencode`, shared
-  password via `agent-tools passwd`). In-container TUI:
-  `opencode --server http://127.0.0.1:{pb}`.
+- /workspace layout: mounted project(s): {sub}
+- **Ports**: {pb}-{pe} belong to THIS container ONLY.
+  - {pb} is the built-in OpenCode Web UI/API (auto-started):
+    http://{ip}:{pb} (user `opencode`, shared password: agent-tools passwd)
+  - the rest are free for project services; they MUST bind 0.0.0.0.
+  - ports outside {pb}-{pe} belong to other instances - do not use.
+- **Toolchains**: conda (/opt/conda, persistent), node/npm, gcc/g++/cmake,
+  git. Python via `conda`, never apt.
+- **OpenCode TUI**: `opencode --server http://127.0.0.1:{pb}` or
+  `agent-tools attach {iid}` from the host.
 - **Config**: ~/.config/opencode is re-materialized from a read-only
-  shared source at every start; edits there do not survive and never
-  reach the host. Guardrail plugins are active.
-- **Project dir**: this file's directory == /workspace (same files).
+  shared source at every start; container-side edits never reach the
+  host. Guardrail plugins (jev, cc-safety-net) are active.
 """
 
 
@@ -194,6 +201,22 @@ def docker_state(iid):
     return r.stdout.strip() if r.returncode == 0 else "absent"
 
 
+def render_instance(con, iid, workdir, pb):
+    inst = compose_dir(iid)
+    inst.mkdir(parents=True, exist_ok=True)
+    os.chmod(inst, 0o700)
+    npm_line = f"      NPM_CONFIG_REGISTRY: {NPM_REGISTRY}\n" if NPM_REGISTRY else ""
+    (inst / "docker-compose.yml").write_text(COMPOSE_TMPL.format(
+        image=IMAGE, iid=iid, port_base=pb, port_end=pb + BLOCK - 1,
+        workdir=workdir, sub=Path(workdir).name, root=ROOT,
+        password=password(con), npm_line=npm_line, ip=host_ip(),
+    ))
+    os.chmod(inst / "docker-compose.yml", 0o600)
+    (inst / "README.md").write_text(
+        f"# {iid}\nworkdir: {workdir}\nports: {pb}-{pb + BLOCK - 1}\n"
+        f"attach: agent-tools attach {iid}\n")
+
+
 def cmd_create(args):
     con = db()
     for sub in ("instances", "config", "cache"):
@@ -204,21 +227,7 @@ def cmd_create(args):
     workdir.mkdir(parents=True, exist_ok=True)
     iid = new_id(con, workdir)
     pb = alloc_port(con)
-    inst = compose_dir(iid)
-    inst.mkdir(parents=True)
-    os.chmod(inst, 0o700)
-    npm_line = f"      NPM_CONFIG_REGISTRY: {NPM_REGISTRY}\n" if NPM_REGISTRY else ""
-    (inst / "docker-compose.yml").write_text(COMPOSE_TMPL.format(
-        image=IMAGE, iid=iid, port_base=pb, port_end=pb + BLOCK - 1,
-        workdir=workdir, root=ROOT, password=password(con), npm_line=npm_line,
-    ))
-    os.chmod(inst / "docker-compose.yml", 0o600)
-    (inst / "README.md").write_text(
-        f"# {iid}\nworkdir: {workdir}\nports: {pb}-{pb + BLOCK - 1}\n"
-        f"attach: agent-tools attach {iid}\n")
-    agents_md = workdir / "AGENTS.md"
-    agents_md.write_text(AGENTS_TMPL.format(
-        iid=iid, pb=pb, pe=pb + BLOCK - 1, ip=host_ip()))
+    render_instance(con, iid, str(workdir), pb)
     con.execute(
         "INSERT INTO instances VALUES(?,?,?,?)",
         (iid, str(workdir), pb,
@@ -228,9 +237,9 @@ def cmd_create(args):
     compose(iid, "up", "-d")
     ip = host_ip()
     print(f"created dev-{iid}  ports {pb}-{pb + BLOCK - 1}")
+    print(f"  mount:   {workdir} -> /workspace/{workdir.name}")
     print(f"  web ui:  http://{ip}:{pb}  (user opencode, see agent-tools passwd)")
     print(f"  attach:  agent-tools attach {iid}")
-    print(f"  agents:  {agents_md}")
 
 
 def cmd_list(_):
@@ -281,6 +290,18 @@ def cmd_rm(args):
     print(f"removed {iid}{' (volumes purged)' if args.purge else ' (volumes kept)'}")
 
 
+def cmd_regenerate(args):
+    con = db()
+    iid = resolve(con, args.id)
+    row = con.execute(
+        "SELECT workdir, port_base FROM instances WHERE id=?", (iid,)
+    ).fetchone()
+    render_instance(con, iid, row[0], row[1])
+    compose(iid, "down", check=False)
+    compose(iid, "up", "-d")
+    print(f"regenerated dev-{iid} with current template (volumes kept)")
+
+
 def cmd_ports(_):
     con = db()
     rows = dict(con.execute("SELECT port_base,id FROM instances").fetchall())
@@ -322,6 +343,9 @@ def main():
     x.add_argument("id")
     x.add_argument("--purge", action="store_true")
     x.set_defaults(fn=cmd_rm)
+    g = sub.add_parser("regenerate")
+    g.add_argument("id")
+    g.set_defaults(fn=cmd_regenerate)
     sub.add_parser("ports").set_defaults(fn=cmd_ports)
     l = sub.add_parser("logs")
     l.add_argument("id")
