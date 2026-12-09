@@ -118,6 +118,11 @@ http {
             proxy_redirect ~^/(.*)$ /svc/$svcid/$slot/$1;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Host $host;
+            # de-facto standard: prefix-aware frameworks build correct URLs
+            proxy_set_header X-Forwarded-Prefix /svc/$svcid/$slot;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
             proxy_read_timeout 7d;
