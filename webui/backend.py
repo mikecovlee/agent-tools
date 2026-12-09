@@ -2,8 +2,9 @@
 """agent-tools webui management API (loopback only; nginx exposes it under
 /panel/api/). Reads state via `agent-tools status --json` and performs
 management actions by calling the agent-tools CLI itself, then regenerates
-the nginx instance map and hot-reloads nginx. Never returns the OpenCode
-web password. Stdlib only.
+the nginx instance map and hot-reloads nginx. Also serves /hubseed.js with
+the instance manifest inlined, so the app boots pre-seeded without any
+request of its own. Never returns the OpenCode web password. Stdlib only.
 """
 
 import json
@@ -16,6 +17,7 @@ from urllib.parse import urlparse
 ALLOWED = {"create", "reset", "regenerate", "remove", "logs", "ports"}
 
 HOME = os.environ.get("AGENT_TOOLS_HOME", os.path.expanduser("~/agent-tools"))
+HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.environ.get("AGENT_TOOLS_BIN", "agent-tools")
 RENDER = os.environ.get(
     "AGENT_TOOLS_RENDER", os.path.join(os.path.dirname(__file__), "render.py")
@@ -76,6 +78,21 @@ def do_action(body):
     return (200 if rc == 0 else 500), {"ok": rc == 0, "output": out[-4000:]}
 
 
+def hubseed_js():
+    """hubseed.js with the manifest inlined as `var SERVERS = [...]`."""
+    try:
+        with open(os.path.join(WEBUI, "instances", "manifest.json")) as f:
+            servers = json.load(f).get("servers", [])
+    except Exception:
+        servers = []
+    try:
+        with open(os.path.join(HERE, "hubseed.js")) as f:
+            src = f.read()
+    except Exception:
+        src = ""
+    return "var SERVERS = " + json.dumps(servers) + ";\n" + src
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -88,7 +105,17 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if urlparse(self.path).path == "/panel/api/state":
+        path = urlparse(self.path).path
+        if path == "/hubseed.js":
+            data = hubseed_js().encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if path == "/panel/api/state":
             rc, out = run([sys.executable, BIN, "status", "--json"], timeout=60)
             if rc != 0:
                 return self._send(500, {"error": out})

@@ -87,8 +87,10 @@ as one of the app's own server connections under `/instances/<id>/` — a
 base the SDK joins `api/...` onto, path preserved.
 
 `webui/hubseed.js` (injected into the app HTML before the bundle) seeds
-those connections from `/instances/manifest.json` before first paint, so
-no manual "Add server" is ever needed. Seeding is idempotent, covers every
+those connections before first paint, so no manual "Add server" is ever
+needed. The panel backend serves it with the manifest inlined as
+`var SERVERS = [...]` — the app itself makes no seeding request.
+Seeding is idempotent, covers every
 instance (the app's implicit local entry — the pool primary — is marked
 `hidden` in the same store so the list reads as uniformly named instances),
 and preserves user-added entries. The manifest carries ids/names only —

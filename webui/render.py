@@ -109,10 +109,6 @@ def main():
     dash = HERE / "dashboard.html"
     if dash.exists():
         (out / "dashboard.html").write_text(dash.read_text())
-    for name in ("hubseed.js",):
-        src = HERE / name
-        if src.exists():
-            (out / name).write_text(src.read_text())
     print(f"rendered {target.name} for {len(inst)} instance(s) on port {args.port}")
 
 

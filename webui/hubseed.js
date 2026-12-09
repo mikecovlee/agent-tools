@@ -1,22 +1,15 @@
-/* Seeds the app's server-connection store from /instances/manifest.json
- * BEFORE the bundle boots. The manifest carries ids/names only; every URL
+/* Seeds the app's server-connection store BEFORE the bundle boots.
+ * The panel backend serves this file with `var SERVERS = [...]` (the
+ * instance manifest) prepended, so no request is needed here. Every URL
  * is derived from location.origin, so the same hub works unchanged from
- * the LAN IP, a tunnel domain, or any other entry point.
- *
- * The fetch is a synchronous XHR on purpose: seeding must finish before
- * the app bundle runs, and this one tiny same-origin request is the
- * simplest way to guarantee that. (Deprecated API, but universally
- * supported; async alternatives would need SSI or a dynamic script.) */
+ * the LAN IP, a tunnel domain, or any other entry point. */
 (function () {
   "use strict";
   if (location.pathname.indexOf("/panel") === 0) return;
   var KEY = "opencode.global.dat:server";
   try {
-    var x = new XMLHttpRequest();
-    x.open("GET", "/instances/manifest.json", false);
-    x.send();
-    if (x.status !== 200) return;
-    var servers = JSON.parse(x.responseText).servers || [];
+    var servers = (typeof SERVERS !== "undefined" && SERVERS) || [];
+    if (!servers.length) return;
 
     var store = {};
     try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { store = {}; }
