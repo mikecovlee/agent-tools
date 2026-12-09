@@ -92,12 +92,13 @@ tr:last-child td{border-bottom:none}
 
 /* ---- actions ---- */
 .act{display:flex;align-items:center;gap:7px;justify-content:flex-end}
-.open{display:inline-flex;align-items:center;gap:6px;text-decoration:none;
-  font:inherit;font-size:13px;font-weight:600;color:var(--acc);
-  border:1px solid color-mix(in srgb,var(--acc) 45%,transparent);
-  background:color-mix(in srgb,var(--acc) 10%,var(--panel));
-  border-radius:9px;padding:6px 12px;transition:.15s}
-.open:hover{background:color-mix(in srgb,var(--acc) 20%,var(--panel));filter:brightness(1.06)}
+.console{display:inline-flex;align-items:center;gap:7px;text-decoration:none;
+  font:inherit;font-size:13px;font-weight:700;color:#fff;
+  background:linear-gradient(135deg,var(--g1),var(--g2));border-radius:10px;
+  padding:7px 14px;transition:.15s;
+  box-shadow:0 4px 14px color-mix(in srgb,var(--g2) 40%,transparent)}
+.console:hover{filter:brightness(1.1)}
+.console.off{pointer-events:none;opacity:.45;box-shadow:none}
 .gicon{display:inline-grid;place-items:center;width:34px;height:34px;cursor:pointer;
   background:var(--panel2);border:1px solid var(--line);border-radius:9px;
   transition:.15s}
@@ -192,6 +193,7 @@ dialog menu{display:flex;justify-content:flex-end;padding:10px 14px;margin:0;
     </div>
   </div>
   <div class="tools">
+    <a class="console" id="consoleBtn" target="_blank" rel="noopener"><svg class="ic"><use href="#i-terminal"/></svg><span data-i18n="console"></span></a>
     <button class="tbtn" id="langBtn"><svg class="ic"><use href="#i-globe"/></svg><span></span></button>
     <button class="tbtn" id="themeBtn"><svg class="ic"><use href="#i-sun"/></svg><span></span></button>
   </div>
@@ -231,8 +233,9 @@ const I18N={
  en:{tagline:"per-project dev containers",instances:"Instances",newInst:"New instance",
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   open:"Open",logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
+  console:"Open OpenCode console",focus:"focus",nofocus:"no focus",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
-  footer:"auto-refresh 6s · Open launches a new tab · each tab focuses its own instance (parallel OK)",
+  footer:"auto-refresh 6s · the console aggregates every project in one window · each tab may focus a different instance (parallel OK)",
   noInst:"No instances yet",unreach:"backend unreachable",blocks:"blocks",image:"image",host:"host",ports:"ports",
   running:"running",stopped:"stopped",webUp:"web up",webDown:"web down",
   typeConfirm:"Type the instance id to confirm {op}:",cancelled:"{op} cancelled",
@@ -241,8 +244,9 @@ const I18N={
  zh:{tagline:"每项目独立开发容器",instances:"实例",newInst:"新建实例",
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   open:"打开",logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
+  console:"打开 OpenCode 控制台",focus:"当前聚焦",nofocus:"未聚焦",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
-  footer:"6 秒自动刷新 · “打开”在新标签页启动 · 每个标签页各自聚焦一个实例（可并行）",
+  footer:"6 秒自动刷新 · 控制台在一个窗口内聚合全部项目 · 每个标签页可各自聚焦不同实例（可并行）",
   noInst:"暂无实例",unreach:"后端不可达",blocks:"区块",image:"镜像",host:"主机",ports:"端口",
   running:"运行中",stopped:"已停止",webUp:"Web 在线",webDown:"Web 离线",
   typeConfirm:"请输入实例 ID 以确认{op}：",cancelled:"已取消{op}",
@@ -312,7 +316,6 @@ function row(i){
    </div></td>
    <td class="wd col-dir">${i.workdir}</td>
    <td><div class="act">
-     <a class="open" target="_blank" rel="noopener" href="/?f=${encodeURIComponent(i.id)}">${ic('open')} ${t('open')}</a>
      <button class="gicon logs" data-a="logs" title="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" title="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
      <button class="gicon reset" data-a="reset" title="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
@@ -335,6 +338,15 @@ async function load(){
     `<span class="chip">${ic('ports')} ${t('ports')} <b>${d.port_range}</b></span>`+
     `<span class="chip">${ic('box')} ${t('image')} <b>${d.image}</b></span>`+
     `<span class="chip">${ic('globe')} ${t('host')} <b>${d.host}</b></span>`;
+  const f=document.cookie.match(/agenttools_iid=([^;]+)/);
+  let fname=t('nofocus');
+  if(f){try{fname=decodeURIComponent(f[1]);}catch(e){fname=f[1];}}
+  $("#meta").insertAdjacentHTML("beforeend",
+    `<span class="chip">${ic('signal')} ${t('focus')} <b>${fname}</b></span>`);
+  const pick=d.instances.find(i=>i.serve)||d.instances.find(i=>i.docker==="running");
+  const cb=$("#consoleBtn");
+  if(pick){cb.href="/?f="+encodeURIComponent(pick.id);cb.classList.remove("off");}
+  else{cb.removeAttribute("href");cb.classList.add("off");}
   $("#count").textContent=d.instances.length;
   const tb=$("#rows");tb.replaceChildren();
   for(const i of d.instances)tb.appendChild(row(i));
