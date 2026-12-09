@@ -18,7 +18,6 @@ http {
     #
     #   /panel/            management dashboard (static + backend)
     #   /switch/<iid>      set the cookie, enter that instance
-    #   /leave             drop the cookie, back to the panel
     #   everything else    reverse-proxy to the cookie's instance at 127.0.0.1:<port>
     #                      with the shared OpenCode web password injected,
     #                      so browsers never learn it.
@@ -55,11 +54,6 @@ http {
             add_header Set-Cookie "agenttools_iid=$siid; Path=/; Max-Age=31536000; SameSite=Lax" always;
             return 302 /;
         }
-        location = /leave {
-            add_header Set-Cookie "agenttools_iid=; Path=/; Max-Age=0; SameSite=Lax";
-            return 302 /panel/;
-        }
-
         # ---- OpenCode app: the whole origin root ----
         location = /api/event {
             if ($aport = "") { return 302 /panel/; }

@@ -71,12 +71,12 @@ ports, subdomains or TLS names needed (works with one plain HTTP tunnel):
 
 ```
 http://HOST:8700/panel/      management dashboard (create/reset/regenerate/
-                             remove/logs, live state, typed confirmations)
+                             remove/logs, live state, typed confirmations;
+                             zh/en + light/dark toggles)
 http://HOST:8700/switch/ID   focus that instance for this browser (cookie)
 http://HOST:8700/            the focused instance's OpenCode web UI, at the
                              origin root its router requires — assets, REST,
                              SSE and PTY websockets all pass through nginx
-http://HOST:8700/leave       drop focus, back to the panel
 ```
 
 The shared OpenCode web password is injected by nginx (`Authorization` header

@@ -23,7 +23,6 @@ every instance's own OpenCode web UI behind a single port. The OpenCode app
 must live at the origin root, so instances are focused with a cookie:
     /panel/          management dashboard
     /switch/<ID>     enter an instance (sets the focus cookie)
-    /leave           return to the panel
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)
