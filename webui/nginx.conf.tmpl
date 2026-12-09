@@ -22,7 +22,9 @@ http {
     # list reads as uniformly named instances. URLs are derived from the
     # page origin.
     #
-    #   /panel/               management dashboard (static + backend)
+    #   /hub/                management dashboard (static + backend)
+    #                         (old /panel/ paths 302 here)
+    #   /hub/api/...          panel API (proxied to the loopback backend)
     #   /instances/<iid>/     server base for instance <iid>
     #   /instances/manifest.json  connection list (render.py-generated)
     #   everything else       pool: first live instance
@@ -47,14 +49,20 @@ http {
         server_name _;
 
         # ---- panel ----
-        location = /panel { return 302 /panel/; }
-        location = /panel/ {
+        location = /panel { return 302 /hub/; }
+        location = /panel/ { return 302 /hub/; }
+        location = /hub { return 302 /hub/; }
+        location = /hub/ {
             root __WEBROOT__;
             try_files /dashboard.html =500;
         }
         location = /hubseed.js {
             proxy_pass http://127.0.0.1:__BACKEND__/hubseed.js;
             add_header Cache-Control "no-cache";
+        }
+        location /hub/api/ {
+            proxy_pass http://127.0.0.1:__BACKEND__;
+            proxy_set_header X-Real-IP $remote_addr;
         }
         location /panel/api/ {
             proxy_pass http://127.0.0.1:__BACKEND__;

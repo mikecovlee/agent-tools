@@ -305,7 +305,7 @@ function msg(x,ok){const m=$("#msg");m.className=ok?'ok':'err';
   clearTimeout(m._t);m._t=setTimeout(()=>m.className='',9000);}
 
 async function api(body){
-  const r=await fetch('/panel/api/action',{method:'POST',
+  const r=await fetch('/hub/api/action',{method:'POST',
     headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   return r.json();
 }
@@ -358,7 +358,7 @@ function row(i){
 
 async function load(){
   let d;
-  try{d=await (await fetch('/panel/api/state')).json();}
+  try{d=await (await fetch('/hub/api/state')).json();}
   catch(e){$("#meta").innerHTML=`<span class="chip">${ic('alert')} ${t('unreach')}</span>`;return;}
   $("#meta").innerHTML=d.error?`<span class="chip">${ic('alert')} ${esc(d.error)}</span>`:``;
   browseRoot=d.projects_root||"";
@@ -376,7 +376,7 @@ async function load(){
 let browseRoot="",bpath="";
 async function loadBrowse(){
   let d;
-  try{d=await (await fetch('/panel/api/browse?path='+encodeURIComponent(bpath))).json();}
+  try{d=await (await fetch('/hub/api/browse?path='+encodeURIComponent(bpath))).json();}
   catch(e){msg(t('unreach'),false);return;}
   if(d.error){msg(d.error,false);return;}
   browseRoot=d.root;

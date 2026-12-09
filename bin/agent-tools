@@ -23,6 +23,7 @@ OpenCode app must own the origin root, so the entry itself is the hub: the
 root proxies a live instance pool, and every project is exposed as one of
 the app's own server connections under a path-preserved base:
     /panel/          management dashboard
+    /hub/            management dashboard (canonical; /panel/ redirects here)
     /                the OpenCode console (all projects seeded by hubseed)
     /instances/<ID>/ server base for instance <ID>
 
@@ -400,7 +401,7 @@ def cmd_webui(args):
     (wdir / "docker-compose.yml").write_text(compose)
     sh(["docker", "compose", "-p", "agent-tools-webui", "-f",
         str(wdir / "docker-compose.yml"), "up", "-d"])
-    print(f"webui up: http://{host_ip()}:{WEBUI_PORT}/  (panel at /panel/, "
+    print(f"webui up: http://{host_ip()}:{WEBUI_PORT}/  (panel at /hub/, "
           f"instances via /instances/<id>/)")
 
 

@@ -124,6 +124,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
+        path = path.replace("/panel/api/", "/hub/api/", 1)  # legacy alias
         if path == "/hubseed.js":
             data = hubseed_js().encode()
             self.send_response(200)
@@ -133,7 +134,7 @@ class H(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if path == "/panel/api/browse":
+        if path == "/hub/api/browse":
             if not PROJECTS_ROOT:
                 return self._send(400, {"error": "AGENT_TOOLS_PROJECTS_ROOT not configured"})
             root = os.path.realpath(PROJECTS_ROOT)
@@ -149,7 +150,7 @@ class H(BaseHTTPRequestHandler):
                           if not d.startswith(".")
                           and os.path.isdir(os.path.join(target, d)))
             return self._send(200, {"root": PROJECTS_ROOT, "path": rel, "dirs": dirs})
-        if path == "/panel/api/state":
+        if path == "/hub/api/state":
             rc, out = run([sys.executable, BIN, "status", "--json"], timeout=60)
             if rc != 0:
                 return self._send(500, {"error": out})
@@ -162,7 +163,8 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if urlparse(self.path).path != "/panel/api/action":
+        path = urlparse(self.path).path.replace("/panel/api/", "/hub/api/", 1)
+        if path != "/hub/api/action":
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length") or 0)
         try:

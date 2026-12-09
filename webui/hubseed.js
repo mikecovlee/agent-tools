@@ -5,8 +5,8 @@
  * the LAN IP, a tunnel domain, or any other entry point. */
 (function () {
   "use strict";
-  if (location.pathname.indexOf("/panel") === 0) return;
   var KEY = "opencode.global.dat:server";
+  if (/^\/(hub|panel)(\/|$)/.test(location.pathname)) return;  // not a console page
   try {
     var servers = (typeof SERVERS !== "undefined" && SERVERS) || [];
     if (!servers.length) return;
