@@ -18,19 +18,22 @@
         c.http.url.indexOf("/instances/") >= 0 &&
         c.http.url.indexOf(location.host) >= 0;
     };
-    var want = servers
-      .filter(function (s) { return !s.local; })
-      .map(function (s) {
-        return { type: "http", http: { url: s.url }, displayName: s.displayName || s.iid };
-      });
+    var want = servers.map(function (s) {
+      return { type: "http", http: { url: s.url }, displayName: s.displayName || s.iid };
+    });
     var merged = want.concat(list.filter(function (c) { return !isOurs(c); }));
+    var hidden = (store.hidden && typeof store.hidden === "object") ? store.hidden : {};
+    var localUrl = location.origin;
+    var needHide = hidden[localUrl] !== true;
 
     var sig = function (l) {
       return l.map(function (c) { return (c.http && c.http.url) || ""; }).join("|");
     };
-    if (sig(merged) === sig(list)) return;
+    if (sig(merged) === sig(list) && !needHide) return;
 
     store.list = merged;
+    hidden[localUrl] = true;
+    store.hidden = hidden;
     localStorage.setItem(KEY, JSON.stringify(store));
   } catch (e) { /* best-effort; the hub still works unseeded */ }
 })();

@@ -88,11 +88,13 @@ base the SDK joins `api/...` onto, path preserved.
 
 `webui/hubseed.js` (injected into the app HTML before the bundle) seeds
 those connections from `/instances/manifest.json` before first paint, so
-no manual "Add server" is ever needed. Seeding is idempotent, excludes the
-pool primary (already the app's local server), and preserves user-added
-entries. `render.py` regenerates nginx maps, the pool and the manifest
-from the sqlite registry; `create` / `remove` / `regenerate` hot-reload a
-running webui automatically (`agent-tools webui reload` by hand also works).
+no manual "Add server" is ever needed. Seeding is idempotent, covers every
+instance (the app's implicit local entry — the pool primary — is marked
+`hidden` in the same store so the list reads as uniformly named instances),
+and preserves user-added entries. `render.py` regenerates nginx maps, the
+pool and the manifest from the sqlite registry; `create` / `remove` /
+`regenerate` hot-reload a running webui automatically (`agent-tools webui
+reload` by hand also works).
 
 The shared OpenCode web password is injected by nginx on every hop
 (`Authorization` from the rendered config, mode 600); browsers never learn
