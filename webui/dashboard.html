@@ -262,7 +262,7 @@ const I18N={
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
   console:"Open OpenCode console",
-  slot:"slot",openSvc:"Open proxied service in a new tab",
+  openSvc:"Open proxied service in a new tab",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
   browse:"Browse",browseTitle:"Select project directory",up:"Up",
   select:"Select this folder",emptyDir:"(empty directory)",
@@ -276,7 +276,7 @@ const I18N={
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
   console:"打开 OpenCode 控制台",
-  slot:"槽",openSvc:"在新标签打开反代服务",
+  openSvc:"在新标签打开反代服务",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
   browse:"浏览",browseTitle:"选择项目目录",up:"上一级",
   select:"选择此目录",emptyDir:"（空目录）",
@@ -346,7 +346,7 @@ function row(i){
   const slots=i.slots_used||[];
   const svc=slots.length?`
     <select class="svcSel" id="svc-${i.id}" aria-label="${t('openSvc')}">
-      ${slots.map(n=>`<option value="${n}">${esc(t('slot'))} ${n} · ${i.port_base+n}</option>`).join('')}
+      ${slots.map(n=>`<option value="${n}">${i.port_base+n}</option>`).join('')}
     </select>
     <button class="gicon svc" data-a="svc" data-tip="${t('openSvc')}" aria-label="${t('openSvc')}">${ic('open')}</button>
     <span class="sep"></span>`:``;
