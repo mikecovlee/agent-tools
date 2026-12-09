@@ -8,7 +8,7 @@ carry it. Nothing sensitive is ever printed to stdout.
 
 Used by `agent-tools webui`; also runnable directly for prototyping:
 
-    python3 render.py [--port 8700] [--out <dir>]
+    python3 render.py [--port 8000] [--out <dir>]
 """
 
 import argparse
@@ -60,7 +60,7 @@ def registry(root):
 
 def main():
     ap = argparse.ArgumentParser(prog="agent-tools-webui-render")
-    ap.add_argument("--port", default=os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8700"))
+    ap.add_argument("--port", default=os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8000"))
     ap.add_argument("--backend", default=os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711"))
     ap.add_argument("--out", default=str(home() / "webui"))
     args = ap.parse_args()

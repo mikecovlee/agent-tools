@@ -33,7 +33,7 @@ Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_BLOCK       ports per instance     (default 10)
   AGENT_TOOLS_HOST        host IP shown in URLs  (default: first hostname -I)
   AGENT_TOOLS_NPM_REGISTRY  npm mirror for containers (default: upstream)
-  AGENT_TOOLS_WEBUI_PORT  webui entry port       (default 8700)
+  AGENT_TOOLS_WEBUI_PORT  webui entry port       (default 8000)
   AGENT_TOOLS_WEBUI_BACKEND panel API port       (default 8711, loopback)
   AGENT_TOOLS_PROJECTS_ROOT
                          webui only: panel file-browser root, mounted
@@ -75,7 +75,7 @@ if not _m:
     sys.exit("agent-tools: AGENT_TOOLS_PORTS must look like 6000-7999")
 PORT_MIN, PORT_MAX = int(_m.group(1)), int(_m.group(2))
 NPM_REGISTRY = os.environ.get("AGENT_TOOLS_NPM_REGISTRY", "")
-WEBUI_PORT = os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8700")
+WEBUI_PORT = os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8000")
 WEBUI_BACKEND = os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711")
 # Webui-only: root directory the panel's file browser may list (mounted
 # read-only into the webui container). The CLI itself accepts any path.

@@ -17,5 +17,5 @@ ENV AGENT_TOOLS_BIN=/opt/agent-tools/bin/agent-tools \
     AGENT_TOOLS_WEBUI_BACKEND=8711 \
     AGENT_TOOLS_NGINX=nginx
 
-EXPOSE 8700
+EXPOSE 8000
 ENTRYPOINT ["/opt/agent-tools/webui/entrypoint.sh"]
