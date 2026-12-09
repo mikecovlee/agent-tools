@@ -43,6 +43,8 @@ main{max-width:1120px;margin:0 auto;position:relative}
   cursor:pointer;color:var(--tx);background:var(--panel);border:1px solid var(--line);
   border-radius:10px;padding:7px 12px;transition:.15s;box-shadow:var(--shadow)}
 .tbtn:hover{border-color:var(--acc);color:var(--acc)}
+/* the form's browse button mirrors the create button's geometry */
+#browseBtn{padding:0 20px;border-radius:11px;font-weight:700}
 
 /* ---- chips ---- */
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 26px}
@@ -105,8 +107,14 @@ tr:last-child td{border-bottom:none}
 .gicon:disabled{opacity:.45;cursor:default}
 .gicon.logs{color:var(--acc)}
 .gicon.regen{color:var(--vio)}
-.gicon.reset{color:var(--warn);margin-left:8px}
+.gicon.reset{color:var(--warn)}
 .gicon.remove{color:var(--bad)}
+.gicon{position:relative}
+.gicon::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);right:0;
+  background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:8px;
+  padding:4px 9px;font-size:11.5px;white-space:nowrap;opacity:0;pointer-events:none;
+  transition:opacity .12s;box-shadow:var(--shadow);z-index:5}
+.gicon:hover::after,.gicon:focus-visible::after{opacity:1}
 .gicon.logs:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--panel2))}
 .gicon.regen:hover{border-color:var(--vio);background:color-mix(in srgb,var(--vio) 14%,var(--panel2))}
 .gicon.reset:hover{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--panel2))}
@@ -336,10 +344,10 @@ function row(i){
    </div></td>
    <td class="wd col-dir">${esc(i.workdir)}</td>
    <td><div class="act">
-     <button class="gicon logs" data-a="logs" title="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
-     <button class="gicon regen" data-a="regen" title="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
-     <button class="gicon reset" data-a="reset" title="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
-     <button class="gicon remove" data-a="remove" title="${t('remove')}" aria-label="${t('remove')}">${ic('trash')}</button>
+     <button class="gicon logs" data-a="logs" data-tip="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
+     <button class="gicon regen" data-a="regen" data-tip="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
+     <button class="gicon reset" data-a="reset" data-tip="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
+     <button class="gicon remove" data-a="remove" data-tip="${t('remove')}" aria-label="${t('remove')}">${ic('trash')}</button>
    </div></td>`;
   tr.querySelector('[data-a=logs]').onclick=e=>showLogs(i.id,e.currentTarget);
   tr.querySelector('[data-a=regen]').onclick=e=>act({op:'regenerate',id:i.id},e.currentTarget);
