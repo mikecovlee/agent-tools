@@ -323,7 +323,8 @@ async function act(body,btn){
     const out=(d.output||d.error||'').split('\n').slice(-2).join(' ');
     msg(`${body.op} ${body.id||body.path||''}: ${d.ok?t('done'):t('failed')} — ${out}`,!!d.ok);
     load();
-  }finally{btn.disabled=false;}
+  }catch(e){msg(`${body.op} ${body.id||body.path||''}: ${t('unreach')}`,false);}
+  finally{btn.disabled=false;}
 }
 async function guarded(op,id,btn,extra){
   const typed=prompt(t("typeConfirm",{op:t(op)})+"\n"+id);
@@ -337,7 +338,8 @@ async function showLogs(id,btn){
     $("#logtitle").textContent=`${t('logs')} — ${id}`;
     $("#logbody").textContent=d.output||'(empty)';
     logs.showModal();
-  }finally{btn.disabled=false;}
+  }catch(e){msg(t('unreach'),false);}
+  finally{btn.disabled=false;}
 }
 
 function row(i){

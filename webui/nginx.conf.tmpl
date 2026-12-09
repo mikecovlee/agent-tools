@@ -1,4 +1,6 @@
 worker_processes auto;
+# old workers must not linger on 7d SSE connections after a reload
+worker_shutdown_timeout 30s;
 pid /tmp/nginx.pid;
 error_log /dev/stderr warn;
 
@@ -44,6 +46,8 @@ http {
 
     gzip on;
     gzip_types text/css application/javascript application/json;
+    # console payloads (long context, attachments) regularly exceed the 1m default
+    client_max_body_size 0;
 
     server {
         listen __PORT__;
@@ -62,6 +66,10 @@ http {
         location /hub/api/ {
             proxy_pass http://127.0.0.1:__BACKEND__;
             proxy_set_header X-Real-IP $remote_addr;
+            # management actions (compose up/down) can run for minutes;
+            # the backend allows 240s — don't 504 at the 60s default
+            proxy_read_timeout 300s;
+            proxy_send_timeout 300s;
         }
 
         # ---- local instance's SSE: never buffered ----
@@ -112,10 +120,15 @@ http {
             set $svckey "$svcid:$slot";
             if ($svcport = "") { return 404; }
             proxy_pass http://127.0.0.1:$svcport/$rest$is_args$args;
-            # keep absolute-path/absolute-URL redirects inside the prefix,
-            # or the browser would land on the origin-root console instead
-            proxy_redirect ~^https?://[^/]+/(.*)$ /svc/$svcid/$slot/$1;
+            # keep redirects inside the prefix when they point back at the
+            # proxy itself (absolute path, loopback, the entry host, or any
+            # host on the entry port — covers LAN-IP/tunnel aliases);
+            # external targets (SSO/OAuth, ...) pass through untouched
             proxy_redirect ~^/(.*)$ /svc/$svcid/$slot/$1;
+            proxy_redirect ~^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?/(.*)$ /svc/$svcid/$slot/$3;
+            proxy_redirect ~^https?://[^/]+:__PORT__/(.*)$ /svc/$svcid/$slot/$1;
+            proxy_redirect http://$http_host/ /svc/$svcid/$slot/;
+            proxy_redirect https://$http_host/ /svc/$svcid/$slot/;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

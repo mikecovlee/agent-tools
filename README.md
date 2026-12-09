@@ -85,7 +85,9 @@ read-only into the webui container at `webui up` time.
 Each row also gets a debug proxy: `http://HOST:8700/svc/<id>/<slot>/`
 reverse-proxies instance free ports (`<id>`'s port block, slots
 1..BLOCK-1) with the prefix stripped, WebSocket headers and redirect
-rewriting (absolute `Location:` headers are re-based under the prefix).
+rewriting (`Location:` headers pointing back at the proxy — absolute
+path, loopback or entry host — are re-based under the prefix; external
+redirects pass through).
 The panel dropdown lists only slots with a real listener — read from
 `/proc/net/tcp` inside the instance container, since host-side probes
 are fooled by docker-proxy accepting every published port — so it

@@ -391,6 +391,7 @@ def cmd_webui(args):
     compose = (compose.replace("__HOME__", str(ROOT))
                .replace("__REPO__", str(REPO))
                .replace("__PORT__", WEBUI_PORT).replace("__BACKEND__", WEBUI_BACKEND)
+               .replace("__BLOCK__", str(BLOCK))
                .replace("__PROJECTS_ROOT__", PROJECTS_ROOT)
                .replace("__PROJECTS_MOUNT__",
                         f"      - {PROJECTS_ROOT}:{PROJECTS_ROOT}:ro\n"

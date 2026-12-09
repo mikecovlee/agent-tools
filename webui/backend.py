@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -86,6 +87,13 @@ def refresh():
                timeout=30)
 
 
+def audit(op, target, rc, note=""):
+    """One stderr line per management action (visible via docker logs)."""
+    sys.stderr.write("%s action op=%s target=%s rc=%s%s\n" % (
+        time.strftime("%Y-%m-%dT%H:%M:%S"), op, target, rc, note))
+    sys.stderr.flush()
+
+
 def do_action(body):
     op = body.get("op")
     if op not in ALLOWED:
@@ -120,6 +128,9 @@ def do_action(body):
     elif op == "ports":
         argv += ["ports"]
     rc, out = run(argv)
+    note = (" wipe=1" if op == "reset" and body.get("wipe") else
+            " purge=1" if op == "remove" and body.get("purge") else "")
+    audit(op, iid or str(body.get("path") or "-"), rc, note)
     if rc == 0 and op not in ("logs", "ports"):
         rrc, rout = refresh()
         if rrc != 0:
