@@ -9,56 +9,33 @@ http {
     default_type application/octet-stream;
     access_log off;
 
-    # agent-tools webui — one port, many instances, parallel tabs.
+    # agent-tools webui — the entry IS the hub.
     #
-    # The OpenCode app must own its origin root (its router rejects path
-    # prefixes), so instances are separated PER TAB instead of per path:
-    # the panel opens /?f=<iid>; an injected tab shim (webui/tabshim.js)
-    # pins that choice to the tab's sessionStorage and marks every request
-    # afterwards — fetch/XHR via the X-Instance header, EventSource and
-    # WebSocket via ?f= query. Requests with no marks (static assets, plain
-    # bookmarks) fall back to the last-focus cookie, i.e. the classic
-    # single-entry behaviour: /switch/<iid> + a focus cookie.
+    # opencode's web app must own the origin root, so instead of juggling
+    # per-tab focus, the root belongs to a live instance automatically
+    # (backend_pool: first instance, others as hot backups) and EVERY
+    # project is reached the app's own way: as a server connection under
+    # /instances/<iid>/ — a path-preserved base the SDK joins api/... onto.
+    # webui/hubseed.js (injected below) seeds those connections from
+    # /instances/manifest.json before the app boots, excluding the pool
+    # primary, which the app already shows as its local server.
     #
-    # Selection precedence: X-Instance header > ?f= arg > cookie.
-    # Unknown/absent ids always land on /panel/.
+    #   /panel/               management dashboard (static + backend)
+    #   /instances/<iid>/     server base for instance <iid>
+    #   /instances/manifest   connection list (render.py-generated)
+    #   everything else       pool: first live instance
     #
-    #   /panel/            management dashboard (static + backend)
-    #   /?f=<iid>          instance <iid> bound to THIS tab (parallel-safe)
-    #   /switch/<iid>      legacy: set focus cookie only
-    #
-    # The iid->port maps and the auth header are regenerated from the
-    # agent-tools sqlite registry by webui/render.py.
+    # The shared OpenCode web password is injected here, never sent to
+    # browsers. Maps/upstream/manifest are regenerated from the sqlite
+    # registry by webui/render.py; agent-tools create/remove hot-reloads.
 
     map $http_upgrade $connection_upgrade { default upgrade; '' close; }
 
-    # whitelist maps: known iid -> itself (unknown -> "")
-    map $http_x_instance $i_hdr { default ""; __ENTRIES__ }
-    map $arg_f $i_arg { default ""; __ENTRIES__ }
-    map $cookie_agenttools_iid $i_ck { default ""; __ENTRIES__ }
-    map $siid $switched { default ""; __ENTRIES__ }
-
-    # precedence chain: header > arg > cookie
-    map $i_hdr $sel1 { "" $i_arg; default $i_hdr; }
-    map $sel1 $sel2 { "" $i_ck; default $sel1; }
-    map $sel2 $aport { default ""; __MAP__ }
-
-    # first-load cookie seeding: a fresh profile's modulepreload burst races
-    # ahead of the tab shim, so a navigation that carries a valid ?f but no
-    # cookie gets the cookie via 302 first. Navigation detection accepts
-    # either Sec-Fetch-Mode (modern) or Accept: text/html (older clients).
-    map $http_sec_fetch_mode $navx { navigate "nav"; default ""; }
-    map $http_accept $nav2 { default ""; "~text/html" "nav"; }
-    map $cookie_agenttools_iid $cookix { default ""; "" "cook"; }
-    map $prc $preredir { default ""; "~^[a-z0-9-]+nav(nav)?cook$" "go"; }
-
-    # unmarked static assets: identical bytes across instances (one image),
-    # so any running instance may serve them — kills the load-order race.
-    map $aport $assetport { default $aport; "" __FALLBACKPB__; }
-
-    # /instances/<iid>/ route for the app's native multi-server hub
+    # /instances/<iid>/ routing (unknown ids -> "" -> 404)
     map $hubid $hubport { default ""; __MAP__ }
     map $hubsse $eventport { default ""; __MAP__ }
+
+    upstream backend_pool { __POOL__ }
 
     gzip on;
     gzip_types text/css application/javascript application/json;
@@ -73,10 +50,6 @@ http {
             root __WEBROOT__;
             try_files /dashboard.html =500;
         }
-        location = /tabshim.js {
-            root __WEBROOT__;
-            add_header Cache-Control "no-cache";
-        }
         location = /hubseed.js {
             root __WEBROOT__;
             add_header Cache-Control "no-cache";
@@ -86,18 +59,10 @@ http {
             proxy_set_header X-Real-IP $remote_addr;
         }
 
-        # ---- legacy cookie focus ----
-        location ~ "^/switch/(?<siid>[^/]+)$" {
-            if ($switched = "") { return 404; }
-            add_header Set-Cookie "agenttools_iid=$siid; Path=/; Max-Age=31536000; SameSite=Lax" always;
-            return 302 /;
-        }
-
-        # ---- SSE: never buffered ----
+        # ---- local instance's SSE: never buffered ----
         location = /api/event {
-            if ($aport = "") { return 302 /panel/; }
             proxy_http_version 1.1;
-            proxy_pass http://127.0.0.1:$aport/api/event;
+            proxy_pass http://backend_pool/api/event;
             proxy_set_header Host $host;
             proxy_set_header Authorization "__AUTH__";
             proxy_set_header Connection '';
@@ -107,15 +72,7 @@ http {
             proxy_send_timeout 7d;
         }
 
-        # ---- static asset pool (unmarked requests; identical across instances) ----
-        location ~ "^/(_?assets/|icons/|fonts/|site\.webmanifest|favicon\.ico|social-share\.png|apple-touch-icon)" {
-            proxy_http_version 1.1;
-            proxy_pass http://127.0.0.1:$assetport;
-            proxy_set_header Host $host;
-            proxy_set_header Authorization "__AUTH__";
-        }
-
-        # ---- instance hub: /instances/<iid>/ (native Add-server bases) ----
+        # ---- instance server bases ----
         location = /instances/manifest.json {
             root __WEBROOT__;
             default_type application/json;
@@ -145,28 +102,20 @@ http {
             proxy_send_timeout 7d;
         }
 
-        # ---- everything else: the focused instance ----
+        # ---- everything else: the pool (local server) ----
         location / {
-            set $prc "$i_arg$navx$nav2$cookix";
-            if ($preredir = "go") {
-                add_header Set-Cookie "agenttools_iid=$arg_f; Path=/; Max-Age=31536000; SameSite=Lax" always;
-                return 302 $request_uri;
-            }
-            if ($aport = "") { return 302 /panel/; }
             proxy_http_version 1.1;
-            proxy_pass http://127.0.0.1:$aport;
+            proxy_pass http://backend_pool;
             proxy_set_header Host $host;
             proxy_set_header Authorization "__AUTH__";
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
-            # sub_filter needs an uncompressed body
             proxy_set_header Accept-Encoding '';
             proxy_read_timeout 7d;
             proxy_send_timeout 7d;
             proxy_redirect off;
-            # per-tab instance binding shim, loaded before the app bundle
             sub_filter_once off;
-            sub_filter '</head>' '<script src=/tabshim.js></script><script src=/hubseed.js></script></head>';
+            sub_filter '</head>' '<script src=/hubseed.js></script></head>';
         }
     }
 }

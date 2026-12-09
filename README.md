@@ -65,48 +65,44 @@ agent-tools webui <ACTION>       # web panel: up|down|restart|build|reload|statu
 ## Web UI
 
 `agent-tools webui up` runs one container (nginx + a small stdlib python API,
-build from [`webui/Dockerfile`](webui/Dockerfile)) that serves every
-instance's own OpenCode web UI through a **single port** — no per-instance
-ports, subdomains or TLS names needed (works with one plain HTTP tunnel):
+build from [`webui/Dockerfile`](webui/Dockerfile)) that turns **a single
+port** into the whole console — no per-instance ports, subdomains or TLS
+names needed (works with one plain HTTP tunnel):
 
 ```
-http://HOST:8700/panel/      management dashboard (create/reset/regenerate/
-                             remove/logs, live state, typed confirmations;
-                             zh/en + light/dark toggles)
-http://HOST:8700/?f=ID       instance ID bound to THIS browser tab
-http://HOST:8700/instances/ID/  instance ID as an Add-server base (hub
-                             view: one window aggregates every project)
-http://HOST:8700/            fallback: the last-focused instance (cookie)
-http://HOST:8700/switch/ID   legacy alias: sets the focus cookie, then /
+http://HOST:8700/panel/         management dashboard (create/reset/regenerate/
+                                remove/logs, live state, typed confirmations;
+                                zh/en + light/dark toggles)
+http://HOST:8700/               the OpenCode console: the app's own hub UI
+http://HOST:8700/instances/ID/  instance ID as a server base (path-preserved)
 ```
 
-The shared OpenCode web password is injected by nginx (`Authorization` header
-from the rendered config, mode 600), so browsers never learn it. The instance
-map and auth header are regenerated from the sqlite registry by
-`webui/render.py`; `create` / `remove` / `regenerate` hot-reload a running
-webui automatically (`agent-tools webui reload` also works by hand).
+### How the hub works
 
-How tab binding works: opening `/?f=ID` redirects once to seed a focus
-cookie, then `webui/tabshim.js` (injected into the app HTML before the
-bundle) pins the id to that tab's `sessionStorage` — which browsers isolate
-per tab — and marks everything the app sends afterwards: `fetch`/XHR get an
-`X-Instance` header, `EventSource`/WebSocket get `?f=` (no custom headers
-there). nginx routes with precedence **header > arg > cookie**; unknown ids
-always land back on the panel. Unmarked static assets (`/_assets/…`) come
-from any running instance — same image, byte-identical files.
+opencode's web app must own the origin root, so instances are NOT mounted
+under URL prefixes. Instead the app's native multi-server model is used:
+the entry root proxies a live instance pool (`upstream backend_pool` — the
+first registered instance, the rest hot backups), and every project appears
+as one of the app's own server connections under `/instances/<id>/` — a
+base the SDK joins `api/...` onto, path preserved.
+
+`webui/hubseed.js` (injected into the app HTML before the bundle) seeds
+those connections from `/instances/manifest.json` before first paint, so
+no manual "Add server" is ever needed. Seeding is idempotent, excludes the
+pool primary (already the app's local server), and preserves user-added
+entries. `render.py` regenerates nginx maps, the pool and the manifest
+from the sqlite registry; `create` / `remove` / `regenerate` hot-reload a
+running webui automatically (`agent-tools webui reload` by hand also works).
+
+The shared OpenCode web password is injected by nginx on every hop
+(`Authorization` from the rendered config, mode 600); browsers never learn
+it.
 
 Notes:
-- Multiple tabs, multiple instances, one port: each tab keeps its own
-  instance across reloads; a mark-less tab follows the last focus cookie.
-- **Instance hub**: because `/instances/<id>/` is a path-preserving server
-  base (opencode's own Add-server model joins `api/...` onto it), the hub
-  UI aggregates EVERY project in one window. `webui/hubseed.js` seeds the
-  app's connection store (`localStorage["opencode.global.dat:server"]`)
-  from `/instances/manifest.json` before boot, so no manual "Add server"
-  is ever needed; seeding is idempotent and preserves user-added entries.
-- With cookies fully blocked the shim still pins fetch/XHR/SSE/WS per tab;
-  only bare asset loads (served from the pool) and plain `/` visits lose
-  their hint.
+- One console window already shows every project; extra browser tabs share
+  the origin's HTTP/1.1 connection budget (~6 sockets/host — opencode holds
+  one live event stream per connected server, so a second tab is usually
+  fine, a third can start queueing). A TLS entry with HTTP/2 lifts the cap.
 - The panel and API have **no built-in auth**: put whatever authentication
   your entry point provides in front (reverse proxy, VPN, tunnel).
   On a trusted LAN it is meant to be open.

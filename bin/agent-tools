@@ -18,15 +18,13 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
   agent-tools status [--json]        instances + docker/serve state
   agent-tools webui <ACTION>         web panel: up|down|restart|build|reload|status
 
-The webui runs as one container (nginx + a small python panel API) exposing
-every instance's own OpenCode web UI behind a single port. The OpenCode app
-must live at the origin root, so instances are bound per browser tab:
+The webui runs as one container (nginx + a small python panel API). The
+OpenCode app must own the origin root, so the entry itself is the hub: the
+root proxies a live instance pool, and every project is exposed as one of
+the app's own server connections under a path-preserved base:
     /panel/          management dashboard
-    /?f=<ID>         instance <ID> pinned to that tab (sessionStorage +
-                     X-Instance header / ?f marks; cookie as fallback)
-    /instances/<ID>/ instance <ID> as an Add-server base; hubseed.js seeds
-                     the app's own server list so one window shows all
-                     projects (path-preserving, auth injected by nginx)
+    /                the OpenCode console (all projects seeded by hubseed)
+    /instances/<ID>/ server base for instance <ID>
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)

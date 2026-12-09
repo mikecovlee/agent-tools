@@ -233,9 +233,9 @@ const I18N={
  en:{tagline:"per-project dev containers",instances:"Instances",newInst:"New instance",
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   open:"Open",logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
-  console:"Open OpenCode console",focus:"focus",nofocus:"no focus",
+  console:"Open OpenCode console",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
-  footer:"auto-refresh 6s · the console aggregates every project in one window · each tab may focus a different instance (parallel OK)",
+  footer:"auto-refresh 6s · the console is the hub: every project listed in one window",
   noInst:"No instances yet",unreach:"backend unreachable",blocks:"blocks",image:"image",host:"host",ports:"ports",
   running:"running",stopped:"stopped",webUp:"web up",webDown:"web down",
   typeConfirm:"Type the instance id to confirm {op}:",cancelled:"{op} cancelled",
@@ -244,9 +244,9 @@ const I18N={
  zh:{tagline:"每项目独立开发容器",instances:"实例",newInst:"新建实例",
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   open:"打开",logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
-  console:"打开 OpenCode 控制台",focus:"当前聚焦",nofocus:"未聚焦",
+  console:"打开 OpenCode 控制台",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
-  footer:"6 秒自动刷新 · 控制台在一个窗口内聚合全部项目 · 每个标签页可各自聚焦不同实例（可并行）",
+  footer:"6 秒自动刷新 · 控制台即 hub：全部项目同窗并列",
   noInst:"暂无实例",unreach:"后端不可达",blocks:"区块",image:"镜像",host:"主机",ports:"端口",
   running:"运行中",stopped:"已停止",webUp:"Web 在线",webDown:"Web 离线",
   typeConfirm:"请输入实例 ID 以确认{op}：",cancelled:"已取消{op}",
@@ -338,14 +338,8 @@ async function load(){
     `<span class="chip">${ic('ports')} ${t('ports')} <b>${d.port_range}</b></span>`+
     `<span class="chip">${ic('box')} ${t('image')} <b>${d.image}</b></span>`+
     `<span class="chip">${ic('globe')} ${t('host')} <b>${d.host}</b></span>`;
-  const f=document.cookie.match(/agenttools_iid=([^;]+)/);
-  let fname=t('nofocus');
-  if(f){try{fname=decodeURIComponent(f[1]);}catch(e){fname=f[1];}}
-  $("#meta").insertAdjacentHTML("beforeend",
-    `<span class="chip">${ic('signal')} ${t('focus')} <b>${fname}</b></span>`);
-  const pick=d.instances.find(i=>i.serve)||d.instances.find(i=>i.docker==="running");
   const cb=$("#consoleBtn");
-  if(pick){cb.href="/?f="+encodeURIComponent(pick.id);cb.classList.remove("off");}
+  if(d.instances.length){cb.href="/";cb.classList.remove("off");}
   else{cb.removeAttribute("href");cb.classList.add("off");}
   $("#count").textContent=d.instances.length;
   const tb=$("#rows");tb.replaceChildren();

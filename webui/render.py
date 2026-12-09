@@ -74,20 +74,25 @@ def main():
     for iid, _ in inst:
         if not ident.match(iid):
             sys.exit(f"render: refusing unsafe instance id in map: {iid!r}")
-    entries = " ".join(f'"{iid}" "{iid}";' for iid, _ in inst)
     mapping = " ".join(f'"{iid}" {pb};' for iid, pb in inst)
+    pool = " ".join(
+        f"server 127.0.0.1:{pb}{'' if i == 0 else ' backup'};"
+        for i, (_, pb) in enumerate(inst)
+    ) or "server 127.0.0.1:1;"
     auth = "Basic " + base64.b64encode(f"opencode:{pw}".encode()).decode()
 
     tmpl = (HERE / "nginx.conf.tmpl").read_text()
     conf = (
-        tmpl.replace("__ENTRIES__", entries)
-        .replace("__MAP__", mapping)
-        .replace("__FALLBACKPB__", str(inst[0][1]) if inst else "1")
+        tmpl.replace("__MAP__", mapping)
+        .replace("__POOL__", pool)
         .replace("__AUTH__", auth)
         .replace("__PORT__", str(args.port))
         .replace("__BACKEND__", str(args.backend))
         .replace("__WEBROOT__", "/webui")
     )
+    for ph in ("__MAP__", "__POOL__", "__AUTH__", "__PORT__", "__BACKEND__", "__WEBROOT__"):
+        if ph in conf:
+            sys.exit(f"render: placeholder {ph} not replaced")
 
     # connection manifest consumed by webui/hubseed.js: every instance as an
     # http server base reachable through the SAME single entry point.
@@ -95,9 +100,9 @@ def main():
     if not host:
         r = subprocess.run(["hostname", "-I"], capture_output=True, text=True)
         host = r.stdout.split()[0] if r.stdout.split() else "127.0.0.1"
-    servers = [{"iid": iid, "displayName": iid,
+    servers = [{"iid": iid, "displayName": iid, "local": i == 0,
                 "url": f"http://{host}:{args.port}/instances/{iid}/"}
-               for iid, _ in inst]
+               for i, (iid, _) in enumerate(inst)]
     import json as _json
 
     out = Path(args.out).expanduser()
@@ -111,7 +116,7 @@ def main():
     dash = HERE / "dashboard.html"
     if dash.exists():
         (out / "dashboard.html").write_text(dash.read_text())
-    for name in ("tabshim.js", "hubseed.js"):
+    for name in ("hubseed.js",):
         src = HERE / name
         if src.exists():
             (out / name).write_text(src.read_text())
