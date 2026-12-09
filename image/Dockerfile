@@ -15,16 +15,8 @@ ARG MINICONDA_URL=https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x8
 RUN curl -fsSL ${MINICONDA_URL} -o /tmp/m.sh \
  && bash /tmp/m.sh -b -p /opt/miniconda-seed && rm /tmp/m.sh
 ARG CONDA_MIRROR=
-RUN if [ -n "${CONDA_MIRROR}" ]; then cat > /root/.condarc <<CARC
-channels: []
-default_channels:
-  - ${CONDA_MIRROR}/pkgs/main
-  - ${CONDA_MIRROR}/pkgs/r
-custom_channels:
-  conda-forge: ${CONDA_MIRROR}/cloud
-show_channel_urls: true
-CARC
-fi
+RUN if [ -n "${CONDA_MIRROR}" ]; then printf 'channels: []\ndefault_channels:\n  - %s/pkgs/main\n  - %s/pkgs/r\ncustom_channels:\n  conda-forge: %s/cloud\nshow_channel_urls: true\n' \
+     "${CONDA_MIRROR}" "${CONDA_MIRROR}" "${CONDA_MIRROR}" > /root/.condarc; fi
 ARG PIP_INDEX=
 RUN if [ -n "${PIP_INDEX}" ]; then mkdir -p /root/.config/pip \
  && printf '[global]\nindex-url = %s\n' "${PIP_INDEX}" > /root/.config/pip/pip.conf; fi
