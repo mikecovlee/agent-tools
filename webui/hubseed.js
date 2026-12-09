@@ -15,10 +15,12 @@
     try { store = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { store = {}; }
     if (!store || typeof store !== "object") return;
     var list = Array.isArray(store.list) ? store.list : [];
+    // any /instances/<id>/ connection is ours, regardless of entry host —
+    // duplicates from other entry points and deleted-instance leftovers
+    // are reclaimed; genuinely foreign user entries are preserved
     var isOurs = function (c) {
       return c && c.http && typeof c.http.url === "string" &&
-        c.http.url.indexOf("/instances/") >= 0 &&
-        c.http.url.indexOf(location.host) >= 0;
+        /\/instances\/[^/]+/.test(c.http.url);
     };
     var want = servers.map(function (s) {
       return { type: "http",
