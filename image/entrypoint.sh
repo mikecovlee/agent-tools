@@ -23,6 +23,7 @@ fi
 # container-level contract file (never inside a mounted project)
 if [ -n "${AGENT_ID:-}" ]; then
   pe=$((AGENT_SERVE_PORT + 9))
+  next=$((AGENT_SERVE_PORT + 1))
   cat > /workspace/AGENTS.md <<MD
 # ${AGENT_ID} — container contract
 # Generated at every start. Lives in the container layer, not in any project.
@@ -41,7 +42,7 @@ if [ -n "${AGENT_ID:-}" ]; then
 
 | Resource | Allocation |
 |---|---|
-| Ports | **${AGENT_PORTS}** exclusively. ${AGENT_SERVE_PORT} = OpenCode serve (Web UI/API, auto-started). ${AGENT_SERVE_PORT}-${pe} others free for project services, MUST bind 0.0.0.0. |
+| Ports | **${AGENT_PORTS}** exclusively. ${AGENT_SERVE_PORT} = OpenCode serve (Web UI/API, auto-started). ${next}-${pe} free for project services, MUST bind 0.0.0.0. |
 | CPU / memory | none pinned - shared host pool, no cgroup limits |
 | Network | default bridge; host-reachable via mapped ports only |
 
