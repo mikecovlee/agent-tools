@@ -30,6 +30,33 @@ PORT = int(os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711"))
 # Optional browse/creation boundary for the panel (webui only; the local
 # CLI never consults this). Empty = no browsing, unrestricted paths.
 PROJECTS_ROOT = os.environ.get("AGENT_TOOLS_PROJECTS_ROOT", "").strip()
+BLOCK = int(os.environ.get("AGENT_TOOLS_BLOCK", "10"))
+
+
+def _container_listening(iid):
+    """Ports in LISTEN state inside the instance container.
+
+    Host-side probes are useless here: compose publishes the whole port
+    block, so docker-proxy accepts TCP on every published port even when
+    nothing listens inside the container."""
+    r = subprocess.run(
+        ["docker", "exec", "dev-" + iid, "cat", "/proc/net/tcp", "/proc/net/tcp6"],
+        capture_output=True, text=True, timeout=10)
+    ports = set()
+    if r.returncode != 0:
+        return ports
+    for line in r.stdout.splitlines():
+        f = line.split()
+        if len(f) >= 4 and f[3] == "0A":  # LISTEN
+            ports.add(int(f[1].rsplit(":", 1)[1], 16))
+    return ports
+
+
+def slots_used(iid, port_base):
+    """Free-slot numbers (1..BLOCK-1) with a real listener in the container —
+    the same reachability the /svc proxy has."""
+    ports = _container_listening(iid)
+    return [n for n in range(1, BLOCK) if port_base + n in ports]
 
 
 def inside_projects_root(path):
@@ -158,6 +185,8 @@ class H(BaseHTTPRequestHandler):
             except Exception:
                 return self._send(500, {"error": "bad status json"})
             data["projects_root"] = PROJECTS_ROOT
+            for inst in data.get("instances", []):
+                inst["slots_used"] = slots_used(inst["id"], inst["port_base"])
             return self._send(200, data)
         self._send(404, {"error": "not found"})
 

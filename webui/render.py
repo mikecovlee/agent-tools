@@ -74,6 +74,11 @@ def main():
         if not ident.match(iid):
             sys.exit(f"render: refusing unsafe instance id in map: {iid!r}")
     mapping = " ".join(f'"{iid}" {pb};' for iid, pb in inst)
+    block = int(os.environ.get("AGENT_TOOLS_BLOCK", "10"))
+    svc = " ".join(
+        f'"{iid}:{n}" {pb + n};'
+        for iid, pb in inst for n in range(1, block)
+    )
     pool = " ".join(
         f"server 127.0.0.1:{pb}{'' if i == 0 else ' backup'};"
         for i, (_, pb) in enumerate(inst)
@@ -83,13 +88,14 @@ def main():
     tmpl = (HERE / "nginx.conf.tmpl").read_text()
     conf = (
         tmpl.replace("__MAP__", mapping)
+        .replace("__SVC_MAP__", svc)
         .replace("__POOL__", pool)
         .replace("__AUTH__", auth)
         .replace("__PORT__", str(args.port))
         .replace("__BACKEND__", str(args.backend))
         .replace("__WEBROOT__", "/webui")
     )
-    for ph in ("__MAP__", "__POOL__", "__AUTH__", "__PORT__", "__BACKEND__", "__WEBROOT__"):
+    for ph in ("__MAP__", "__SVC_MAP__", "__POOL__", "__AUTH__", "__PORT__", "__BACKEND__", "__WEBROOT__"):
         if ph in conf:
             sys.exit(f"render: placeholder {ph} not replaced")
 

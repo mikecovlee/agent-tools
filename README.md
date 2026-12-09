@@ -82,6 +82,12 @@ file browser bounded to that directory (symlink/path traversal are rejected,
 and panel-created projects must live inside it). The directory is mounted
 read-only into the webui container at `webui up` time.
 
+Each row also gets a debug proxy: `http://HOST:8700/svc/<id>/<slot>/`
+reverse-proxies instance free ports (`<id>`'s port block, slot 1..9) with
+the prefix stripped and WebSocket headers. The panel dropdown lists only
+slots that are actually listening (TCP-probed), so it doubles as a
+"which services are up" indicator.
+
 ### How the hub works
 
 opencode's web app must own the origin root, so instances are NOT mounted

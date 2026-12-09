@@ -109,6 +109,11 @@ tr:last-child td{border-bottom:none}
 .gicon.regen{color:var(--vio)}
 .gicon.reset{color:var(--warn)}
 .gicon.remove{color:var(--bad)}
+.gicon.svc{color:var(--ok)}
+.act .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px}
+.svcSel{height:34px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);
+  color:var(--tx);font:inherit;font-size:12px;padding:0 6px;cursor:pointer;outline:none}
+.svcSel:hover{border-color:var(--acc)}
 .gicon{position:relative}
 .gicon::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);right:0;
   background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:8px;
@@ -257,6 +262,7 @@ const I18N={
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
   console:"Open OpenCode console",
+  slot:"slot",openSvc:"Open proxied service in a new tab",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
   browse:"Browse",browseTitle:"Select project directory",up:"Up",
   select:"Select this folder",emptyDir:"(empty directory)",
@@ -270,6 +276,7 @@ const I18N={
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
   console:"打开 OpenCode 控制台",
+  slot:"槽",openSvc:"在新标签打开反代服务",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
   browse:"浏览",browseTitle:"选择项目目录",up:"上一级",
   select:"选择此目录",emptyDir:"（空目录）",
@@ -336,6 +343,13 @@ async function showLogs(id,btn){
 function row(i){
   const tr=document.createElement('tr');
   const run=i.docker==='running';
+  const slots=i.slots_used||[];
+  const svc=slots.length?`
+    <select class="svcSel" id="svc-${i.id}" aria-label="${t('openSvc')}">
+      ${slots.map(n=>`<option value="${n}">${esc(t('slot'))} ${n} · ${i.port_base+n}</option>`).join('')}
+    </select>
+    <button class="gicon svc" data-a="svc" data-tip="${t('openSvc')}" aria-label="${t('openSvc')}">${ic('open')}</button>
+    <span class="sep"></span>`:``;
   tr.innerHTML=`
    <td><div class="id">${esc(i.id)}</div><div class="ports">${ic('ports')}${esc(i.ports)}</div></td>
    <td><div class="sts">
@@ -344,12 +358,16 @@ function row(i){
    </div></td>
    <td class="wd col-dir">${esc(i.workdir)}</td>
    <td><div class="act">
+     ${svc}
      <button class="gicon logs" data-a="logs" data-tip="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" data-tip="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
      <button class="gicon reset" data-a="reset" data-tip="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
      <button class="gicon remove" data-a="remove" data-tip="${t('remove')}" aria-label="${t('remove')}">${ic('trash')}</button>
    </div></td>`;
   tr.querySelector('[data-a=logs]').onclick=e=>showLogs(i.id,e.currentTarget);
+  const svcBtn=tr.querySelector('[data-a=svc]');
+  if(svcBtn)svcBtn.onclick=()=>window.open(
+    location.origin+'/svc/'+encodeURIComponent(i.id)+'/'+document.getElementById('svc-'+i.id).value+'/','_blank');
   tr.querySelector('[data-a=regen]').onclick=e=>act({op:'regenerate',id:i.id},e.currentTarget);
   tr.querySelector('[data-a=reset]').onclick=e=>guarded('reset',i.id,e.currentTarget);
   tr.querySelector('[data-a=remove]').onclick=e=>guarded('remove',i.id,e.currentTarget,{purge:confirm(t('purge'))});
