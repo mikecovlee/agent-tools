@@ -40,6 +40,7 @@ $AGENT_TOOLS_HOME/            (default ~/agent-tools, mode 700)
 ├── config/                   # shared opencode.jsonc, mounted :ro
 ├── jev-plugin/               # guardrail plugin source, mounted :ro
 ├── cache/                    # shared npm plugin cache (rw)
+├── webui/                    # rendered nginx.conf (600), dashboard, compose
 └── instances/<ID>/           # generated compose project, deleted on rm
     ├── docker-compose.yml    # mode 600 — contains the shared password
     └── README.md
@@ -57,7 +58,44 @@ agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
 agent-tools ports                # port block map
 agent-tools logs <ID>            # background opencode serve log
 agent-tools passwd               # shared opencode web password
+agent-tools status [--json]      # instances + docker/serve state
+agent-tools webui <ACTION>       # web panel: up|down|restart|build|reload|status
 ```
+
+## Web UI
+
+`agent-tools webui up` runs one container (nginx + a small stdlib python API,
+build from [`webui/Dockerfile`](webui/Dockerfile)) that serves every
+instance's own OpenCode web UI through a **single port** — no per-instance
+ports, subdomains or TLS names needed (works with one plain HTTP tunnel):
+
+```
+http://HOST:8700/panel/      management dashboard (create/reset/regenerate/
+                             remove/logs, live state, typed confirmations)
+http://HOST:8700/switch/ID   focus that instance for this browser (cookie)
+http://HOST:8700/            the focused instance's OpenCode web UI, at the
+                             origin root its router requires — assets, REST,
+                             SSE and PTY websockets all pass through nginx
+http://HOST:8700/leave       drop focus, back to the panel
+```
+
+The shared OpenCode web password is injected by nginx (`Authorization` header
+from the rendered config, mode 600), so browsers never learn it. The instance
+map and auth header are regenerated from the sqlite registry by
+`webui/render.py`; `create` / `remove` / `regenerate` hot-reload a running
+webui automatically (`agent-tools webui reload` also works by hand).
+
+Notes:
+- One browser profile focuses **one instance at a time** (focus is a cookie;
+  the OpenCode app insists on living at the origin root, so path-prefix
+  hosting of several instances is not possible — see opencode#61624 for
+  native `--base-path`). Use a second browser/incognito for parallel views.
+- The panel and API have **no built-in auth**: put whatever authentication
+  your entry point provides in front (reverse proxy, VPN, tunnel).
+  On a trusted LAN it is meant to be open.
+- The container needs `/var/run/docker.sock` + `$AGENT_TOOLS_HOME` + the repo
+  mounted (see `webui/docker-compose.yml.tmpl`), so it can run the same
+  `agent-tools` CLI for management actions.
 
 ## Configuration
 
@@ -71,6 +109,8 @@ Via environment or `$AGENT_TOOLS_HOME/.env`:
 | `AGENT_TOOLS_BLOCK` | `10` | ports per instance |
 | `AGENT_TOOLS_HOST` | first `hostname -I` | host IP shown in URLs |
 | `AGENT_TOOLS_NPM_REGISTRY` | *(upstream)* | npm mirror injected into instances |
+| `AGENT_TOOLS_WEBUI_PORT` | `8700` | webui entry port (panel + focused app) |
+| `AGENT_TOOLS_WEBUI_BACKEND` | `8711` | panel API port (loopback only) |
 
 ## Conventions
 

@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""agent-tools webui management API (loopback only; nginx exposes it under
+/panel/api/). Reads state via `agent-tools status --json` and performs
+management actions by calling the agent-tools CLI itself, then regenerates
+the nginx instance map and hot-reloads nginx. Never returns the OpenCode
+web password. Stdlib only.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+ALLOWED = {"create", "reset", "regenerate", "remove", "logs", "ports"}
+
+HOME = os.environ.get("AGENT_TOOLS_HOME", os.path.expanduser("~/agent-tools"))
+BIN = os.environ.get("AGENT_TOOLS_BIN", "agent-tools")
+RENDER = os.environ.get(
+    "AGENT_TOOLS_RENDER", os.path.join(os.path.dirname(__file__), "render.py")
+)
+WEBUI = os.environ.get("AGENT_TOOLS_WEBUI_DIR", os.path.join(HOME, "webui"))
+NGINX = os.environ.get("AGENT_TOOLS_NGINX", "nginx")
+PORT = int(os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711"))
+
+
+def run(cmd, timeout=240):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + ("\n" + p.stderr if p.stderr else "")).strip()
+    except Exception as e:
+        return 125, f"{type(e).__name__}: {e}"
+
+
+def refresh():
+    rc, out = run([sys.executable, RENDER, "--out", WEBUI], timeout=30)
+    if rc != 0:
+        return rc, "render: " + out
+    return run([NGINX, "-c", os.path.join(WEBUI, "nginx.conf"), "-s", "reload"],
+               timeout=30)
+
+
+def do_action(body):
+    op = body.get("op")
+    if op not in ALLOWED:
+        return 400, {"error": f"op '{op}' not allowed"}
+    iid = str(body.get("id") or "").strip()
+    argv = [sys.executable, BIN]
+    if op == "create":
+        path = str(body.get("path") or "").strip()
+        if not path.startswith("/"):
+            return 400, {"error": "create needs an absolute project path"}
+        argv += ["create", path]
+    elif op in ("reset", "remove"):
+        if not iid:
+            return 400, {"error": "id required"}
+        if body.get("confirm") != iid:
+            return 400, {"error": f"confirm must be typed exactly: {iid}"}
+        argv += [op, iid]
+        if op == "reset" and body.get("wipe"):
+            argv.append("--wipe")
+        if op == "remove" and body.get("purge"):
+            argv.append("--purge")
+    elif op in ("regenerate", "logs"):
+        if not iid:
+            return 400, {"error": "id required"}
+        argv += [op, iid]
+    elif op == "ports":
+        argv += ["ports"]
+    rc, out = run(argv)
+    if rc == 0 and op not in ("logs", "ports"):
+        rrc, rout = refresh()
+        if rrc != 0:
+            out += "\nwebui reload: " + rout
+    return (200 if rc == 0 else 500), {"ok": rc == 0, "output": out[-4000:]}
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def _send(self, code, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if urlparse(self.path).path == "/panel/api/state":
+            rc, out = run([sys.executable, BIN, "status", "--json"], timeout=60)
+            if rc != 0:
+                return self._send(500, {"error": out})
+            try:
+                return self._send(200, json.loads(out))
+            except Exception:
+                return self._send(500, {"error": "bad status json"})
+        self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/panel/api/action":
+            return self._send(404, {"error": "not found"})
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except Exception:
+            return self._send(400, {"error": "bad json"})
+        code, payload = do_action(body)
+        self._send(code, payload)
+
+    def log_message(self, *_):
+        pass
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

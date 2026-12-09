@@ -15,6 +15,15 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
   agent-tools ports                  port block map
   agent-tools logs <ID>              background opencode serve log
   agent-tools passwd                 shared opencode web password
+  agent-tools status [--json]        instances + docker/serve state
+  agent-tools webui <ACTION>         web panel: up|down|restart|build|reload|status
+
+The webui runs as one container (nginx + a small python panel API) exposing
+every instance's own OpenCode web UI behind a single port. The OpenCode app
+must live at the origin root, so instances are focused with a cookie:
+    /panel/          management dashboard
+    /switch/<ID>     enter an instance (sets the focus cookie)
+    /leave           return to the panel
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)
@@ -23,6 +32,8 @@ Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_BLOCK       ports per instance     (default 10)
   AGENT_TOOLS_HOST        host IP shown in URLs  (default: first hostname -I)
   AGENT_TOOLS_NPM_REGISTRY  npm mirror for containers (default: upstream)
+  AGENT_TOOLS_WEBUI_PORT  webui entry port       (default 8700)
+  AGENT_TOOLS_WEBUI_BACKEND panel API port       (default 8711, loopback)
 """
 
 import argparse
@@ -59,6 +70,10 @@ if not _m:
     sys.exit("agent-tools: AGENT_TOOLS_PORTS must look like 6000-7999")
 PORT_MIN, PORT_MAX = int(_m.group(1)), int(_m.group(2))
 NPM_REGISTRY = os.environ.get("AGENT_TOOLS_NPM_REGISTRY", "")
+WEBUI_PORT = os.environ.get("AGENT_TOOLS_WEBUI_PORT", "8700")
+WEBUI_BACKEND = os.environ.get("AGENT_TOOLS_WEBUI_BACKEND", "8711")
+REPO = Path(__file__).resolve().parent.parent
+WEBUI_NAME = "agent-tools-webui"
 
 DB_PATH = ROOT / "agent-tools.db"
 
@@ -222,6 +237,7 @@ def cmd_create(args):
     print(f"  mount:   {workdir} -> /workspace/{workdir.name}")
     print(f"  web ui:  http://{ip}:{pb}  (user opencode, see agent-tools passwd)")
     print(f"  attach:  agent-tools attach {iid}")
+    _webui_reload_hook()
 
 
 def cmd_list(_):
@@ -270,6 +286,7 @@ def cmd_rm(args):
     con.execute("DELETE FROM instances WHERE id=?", (iid,))
     con.commit()
     print(f"removed {iid}{' (volumes purged)' if args.purge else ' (volumes kept)'}")
+    _webui_reload_hook()
 
 
 def cmd_regenerate(args):
@@ -282,6 +299,7 @@ def cmd_regenerate(args):
     compose(iid, "down", check=False)
     compose(iid, "up", "-d")
     print(f"regenerated dev-{iid} with current template (volumes kept)")
+    _webui_reload_hook()
 
 
 def cmd_ports(_):
@@ -303,6 +321,122 @@ def cmd_logs(args):
 
 def cmd_passwd(_):
     print("opencode password (shared by all instances):", password(db()))
+
+
+def _webui_running():
+    r = sh(["docker", "ps", "-q", "-f", "name=^" + WEBUI_NAME + "$"],
+           capture=True, check=False)
+    return bool(r.stdout.strip())
+
+
+def _render_webui():
+    out = ROOT / "webui"
+    out.mkdir(parents=True, exist_ok=True)
+    sh([sys.executable, str(REPO / "webui" / "render.py"), "--port", WEBUI_PORT,
+        "--backend", WEBUI_BACKEND, "--out", str(out)])
+
+
+def _webui_reload_hook():
+    """After create/rm/regenerate: refresh the proxy map if webui is up."""
+    if not _webui_running():
+        return
+    _render_webui()
+    sh(["docker", "exec", WEBUI_NAME, "nginx", "-c", "/webui/nginx.conf",
+        "-s", "reload"], check=False)
+
+
+def cmd_webui(args):
+    wdir = ROOT / "webui"
+    wdir.mkdir(parents=True, exist_ok=True)
+    if args.action == "build":
+        sh(["docker", "build", "-f", str(REPO / "webui" / "Dockerfile"),
+            "-t", "agent-tools-webui:latest", str(REPO)])
+        print("built agent-tools-webui:latest")
+        return
+    if args.action == "down":
+        sh(["docker", "rm", "-f", WEBUI_NAME], check=False)
+        print("webui container removed")
+        return
+    if args.action == "reload":
+        if not _webui_running():
+            sys.exit("webui not running (start with: agent-tools webui up)")
+        _render_webui()
+        sh(["docker", "exec", WEBUI_NAME, "nginx", "-c", "/webui/nginx.conf",
+            "-s", "reload"])
+        print("webui reloaded")
+        return
+    if args.action == "status":
+        st = sh(["docker", "ps", "-a", "--format", "{{.Status}}", "-f",
+                 "name=^" + WEBUI_NAME + "$"], capture=True, check=False).stdout.strip()
+        n = db().execute("SELECT count(*) FROM instances").fetchone()[0]
+        print(f"webui: {st or 'absent'}")
+        print(f"panel: http://{host_ip()}:{WEBUI_PORT}/  ({n} instance(s))")
+        return
+    # up / restart
+    img = sh(["docker", "image", "inspect", "agent-tools-webui:latest"],
+              check=False, capture=True)
+    if img.returncode != 0:
+        print("building agent-tools-webui:latest ...")
+        sh(["docker", "build", "-f", str(REPO / "webui" / "Dockerfile"),
+            "-t", "agent-tools-webui:latest", str(REPO)])
+    sh(["docker", "rm", "-f", WEBUI_NAME], check=False)
+    _render_webui()
+    compose = (REPO / "webui" / "docker-compose.yml.tmpl").read_text()
+    compose = (compose.replace("__HOME__", str(ROOT))
+               .replace("__REPO__", str(REPO))
+               .replace("__HOST__", host_ip())
+               .replace("__PORT__", WEBUI_PORT).replace("__BACKEND__", WEBUI_BACKEND))
+    (wdir / "docker-compose.yml").write_text(compose)
+    sh(["docker", "compose", "-p", "agent-tools-webui", "-f",
+        str(wdir / "docker-compose.yml"), "up", "-d"])
+    print(f"webui up: http://{host_ip()}:{WEBUI_PORT}/  (panel at /panel/, "
+          f"instances via /switch/<id>)")
+
+
+def serve_up(port):
+    import urllib.request
+    import base64
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/info")
+    tok = base64.b64encode(("opencode:" + password(db())).encode()).decode()
+    req.add_header("Authorization", "Basic " + tok)
+    try:
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def cmd_status(args):
+    import json
+    con = db()
+    rows = con.execute("SELECT id,workdir,port_base FROM instances"
+                       " ORDER BY port_base").fetchall()
+    out = []
+    for iid, wd, pb in rows:
+        st = docker_state(iid)
+        out.append({
+            "id": iid, "workdir": wd, "port_base": pb,
+            "ports": f"{pb}-{pb + BLOCK - 1}",
+            "docker": st,
+            "serve": (st == "running") and serve_up(pb),
+        })
+    total = (PORT_MAX - PORT_MIN + 1) // BLOCK
+    data = {
+        "instances": out,
+        "used_blocks": len(rows),
+        "total_blocks": total,
+        "port_range": f"{PORT_MIN}-{PORT_MAX}",
+        "block": BLOCK,
+        "image": IMAGE,
+        "host": host_ip(),
+    }
+    if args.json:
+        print(json.dumps(data))
+        return
+    for i in out:
+        print(f"{i['id']:<28} {i['ports']:<11} {i['docker']:<9} "
+              f"serve={'up' if i['serve'] else 'down'} {i['workdir']}")
+    print(f"({len(rows)}/{total} blocks used, range {PORT_MIN}-{PORT_MAX})")
 
 
 def main():
@@ -333,6 +467,13 @@ def main():
     l.add_argument("id")
     l.set_defaults(fn=cmd_logs)
     sub.add_parser("passwd").set_defaults(fn=cmd_passwd)
+    w = sub.add_parser("webui")
+    w.add_argument("action",
+                   choices=["up", "down", "restart", "build", "reload", "status"])
+    w.set_defaults(fn=cmd_webui)
+    s = sub.add_parser("status")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_status)
     args = ap.parse_args()
     args.fn(args)
 
