@@ -96,8 +96,12 @@ def do_action(body):
         path = str(body.get("path") or "").strip()
         if not path.startswith("/"):
             return 400, {"error": "create needs an absolute project path"}
-        if PROJECTS_ROOT and not inside_projects_root(path):
-            return 400, {"error": f"path must be inside {PROJECTS_ROOT}"}
+        if PROJECTS_ROOT:
+            if not inside_projects_root(path):
+                return 400, {"error": f"path must be inside {PROJECTS_ROOT}"}
+            if not os.path.isdir(path):
+                return 400, {"error": "directory must already exist "
+                                      "(the panel's projects root is read-only)"}
         argv += ["create", path]
     elif op in ("reset", "remove"):
         if not iid:
@@ -172,9 +176,12 @@ class H(BaseHTTPRequestHandler):
                 ok = False
             if not ok or not os.path.isdir(target):
                 return self._send(400, {"error": "path outside projects root"})
-            dirs = sorted(d for d in os.listdir(target)
-                          if not d.startswith(".")
-                          and os.path.isdir(os.path.join(target, d)))
+            try:
+                dirs = sorted(d for d in os.listdir(target)
+                              if not d.startswith(".")
+                              and os.path.isdir(os.path.join(target, d)))
+            except OSError as e:
+                return self._send(400, {"error": f"cannot list directory: {e}"})
             return self._send(200, {"root": PROJECTS_ROOT, "path": rel, "dirs": dirs})
         if path == "/hub/api/state":
             rc, out = run([sys.executable, BIN, "status", "--json"], timeout=60)
@@ -194,7 +201,10 @@ class H(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path != "/hub/api/action":
             return self._send(404, {"error": "not found"})
-        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self._send(400, {"error": "bad content-length"})
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:

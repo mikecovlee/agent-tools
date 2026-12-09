@@ -379,6 +379,7 @@ async function load(){
   try{d=await (await fetch('/hub/api/state')).json();}
   catch(e){$("#meta").innerHTML=`<span class="chip">${ic('alert')} ${t('unreach')}</span>`;return;}
   $("#meta").innerHTML=d.error?`<span class="chip">${ic('alert')} ${esc(d.error)}</span>`:``;
+  if(d.error||!Array.isArray(d.instances))return;
   browseRoot=d.projects_root||"";
   $("#browseBtn").style.display=browseRoot?"":"none";
   const cb=$("#consoleBtn");

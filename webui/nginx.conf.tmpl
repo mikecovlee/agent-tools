@@ -108,10 +108,14 @@ http {
         }
 
         # ---- instance service debug proxy (path prefix stripped) ----
-        location ~ "^/svc/(?<svcid>[^/]+)/(?<slot>[1-9])(/(?<rest>.*))?$" {
+        location ~ "^/svc/(?<svcid>[^/]+)/(?<slot>[1-9][0-9]*)(/(?<rest>.*))?$" {
             set $svckey "$svcid:$slot";
             if ($svcport = "") { return 404; }
             proxy_pass http://127.0.0.1:$svcport/$rest$is_args$args;
+            # keep absolute-path/absolute-URL redirects inside the prefix,
+            # or the browser would land on the origin-root console instead
+            proxy_redirect ~^https?://[^/]+/(.*)$ /svc/$svcid/$slot/$1;
+            proxy_redirect ~^/(.*)$ /svc/$svcid/$slot/$1;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
             proxy_set_header Upgrade $http_upgrade;

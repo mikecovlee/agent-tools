@@ -22,8 +22,8 @@ fi
 
 # container-level contract file (never inside a mounted project)
 if [ -n "${AGENT_ID:-}" ]; then
-  pe=$((AGENT_SERVE_PORT + 9))
-  next=$((AGENT_SERVE_PORT + 1))
+  next=$(( ${AGENT_PORTS%-*} + 1 ))
+  pe=${AGENT_PORTS#*-}
   cat > /workspace/AGENTS.md <<MD
 # ${AGENT_ID} — container contract
 # Generated at every start. Lives in the container layer, not in any project.

@@ -276,20 +276,17 @@ def cmd_attach(args):
 def cmd_reset(args):
     con = db()
     iid = resolve(con, args.id)
-    if args.wipe:
-        sh(["docker", "volume", "rm", f"{iid}-conda", f"{iid}-db"], check=False)
-        print(f"volumes wiped for {iid}")
-    compose(iid, "down", check=False)
+    # let compose drop the volumes: their real names are project-prefixed
+    # (<iid>_<iid>-conda), a bare `docker volume rm <iid>-conda` misses them
+    compose(iid, "down", *(["--volumes"] if args.wipe else []), check=False)
     compose(iid, "up", "-d")
-    print(f"reset dev-{iid} (conda {'wiped' if args.wipe else 'kept'})")
+    print(f"reset dev-{iid} (volumes {'wiped' if args.wipe else 'kept'})")
 
 
 def cmd_rm(args):
     con = db()
     iid = resolve(con, args.id)
     compose(iid, "down", *(["--volumes"] if args.purge else []), check=False)
-    if args.purge:
-        sh(["docker", "volume", "rm", f"{iid}-conda", f"{iid}-db"], check=False)
     shutil.rmtree(compose_dir(iid), ignore_errors=True)
     con.execute("DELETE FROM instances WHERE id=?", (iid,))
     con.commit()
@@ -378,7 +375,8 @@ def cmd_webui(args):
                  "name=^" + WEBUI_NAME + "$"], capture=True, check=False).stdout.strip()
         n = db().execute("SELECT count(*) FROM instances").fetchone()[0]
         print(f"webui: {st or 'absent'}")
-        print(f"panel: http://{host_ip()}:{WEBUI_PORT}/  ({n} instance(s))")
+        print(f"console: http://{host_ip()}:{WEBUI_PORT}/  "
+              f"(panel /hub/, {n} instance(s))")
         return
     # up / restart
     img = sh(["docker", "image", "inspect", "agent-tools-webui:latest"],
