@@ -52,7 +52,6 @@ main{max-width:1120px;margin:0 auto;position:relative}
   border:1px solid var(--line);border-radius:22px;padding:5px 13px;font-size:12px;
   color:var(--dim)}
 .chip .ic{width:13px;height:13px;color:var(--acc)}
-.chip b{color:var(--tx);font-weight:700}
 
 /* ---- sections ---- */
 .sec{margin:28px 0 12px;display:flex;align-items:center;gap:10px;
@@ -62,7 +61,7 @@ main{max-width:1120px;margin:0 auto;position:relative}
   color:var(--vio);border:1px solid color-mix(in srgb,var(--g2) 35%,transparent);
   border-radius:20px;padding:0 10px;font-size:11.5px;font-weight:700}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
-  box-shadow:var(--shadow);overflow:hidden}
+  box-shadow:var(--shadow)}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;padding:13px 18px;border-bottom:1px solid var(--line);
   vertical-align:middle}
@@ -72,6 +71,12 @@ tbody tr:nth-child(even){background:var(--even)}
 tbody tr{transition:background .12s}
 tbody tr:hover{background:color-mix(in srgb,var(--acc) 7%,var(--panel))}
 tr:last-child td{border-bottom:none}
+/* corners round on the cells, not via overflow:hidden — that would clip
+   the first row's button tooltips */
+thead th:first-child{border-top-left-radius:15px}
+thead th:last-child{border-top-right-radius:15px}
+tbody tr:last-child td:first-child{border-bottom-left-radius:15px}
+tbody tr:last-child td:last-child{border-bottom-right-radius:15px}
 .id{font-weight:700;white-space:nowrap}
 .ports{color:var(--dim);white-space:nowrap;font-size:12px;margin-top:2px}
 .ports .ic{width:12px;height:12px;margin-right:4px;vertical-align:-2px}
@@ -161,6 +166,7 @@ dialog pre{padding:16px 18px;overflow:auto;max-height:62vh;margin:0;font-size:12
 dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
   padding:10px 14px;margin:0;border-top:1px solid var(--line)}
 @media(max-width:700px){
+  .topbar{flex-wrap:wrap}
   th,td{padding:11px 12px}
   .col-dir{display:none}
   .act{flex-wrap:wrap}
@@ -195,7 +201,6 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
 <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
-<symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></symbol>
 <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
 </defs></svg>
@@ -302,7 +307,7 @@ $("#themeBtn").onclick=()=>{theme=theme==="dark"?"light":"dark";localStorage.set
 const sp=(icon,on,label,oc,fc)=>`<span class="sp ${on?(oc||'ok'):(fc||'bad')}">${ic(icon)} ${label}</span>`;
 function msg(x,ok){const m=$("#msg");m.className=ok?'ok':'err';
   m.innerHTML=(ok?ic('check'):ic('alert'))+"<span>"+esc(x)+"</span>";
-  clearTimeout(m._t);m._t=setTimeout(()=>m.className='',9000);}
+  clearTimeout(m._t);m._t=setTimeout(()=>{m.className='';m.innerHTML='';},9000);}
 
 async function api(body){
   const r=await fetch('/hub/api/action',{method:'POST',
