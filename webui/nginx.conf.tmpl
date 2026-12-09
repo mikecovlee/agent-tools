@@ -42,6 +42,10 @@ http {
     # /svc/<iid>/<slot>/ debug proxy (unknown keys -> "" -> 404)
     map $svckey $svcport { default ""; __SVC_MAP__ }
 
+    # behind a TLS edge, redirects must use the public scheme and the
+    # browser's entry host — never this server's own listen port/scheme
+    map $http_x_forwarded_proto $pub_scheme { default $scheme; https https; }
+
     upstream backend_pool { __POOL__ }
 
     gzip on;
@@ -54,7 +58,8 @@ http {
         server_name _;
 
         # ---- hub (management dashboard) ----
-        location = /hub { return 302 /hub/; }
+        location = /hub { return 302 $pub_scheme://$http_host/hub/; }
+        location = /hub/api { return 302 $pub_scheme://$http_host/hub/api/; }
         location = /hub/ {
             root __WEBROOT__;
             try_files /dashboard.html =500;
@@ -123,17 +128,17 @@ http {
             # prefix-aware services (X-Forwarded-Prefix above) may already
             # emit prefixed targets — pass those through unchanged so the
             # prefix is never doubled
-            proxy_redirect ~^/svc/([^/]+)/([1-9][0-9]*)/(.*)$ /svc/$1/$2/$3;
-            proxy_redirect ~^https?://[^/]+/svc/([^/]+)/([1-9][0-9]*)/(.*)$ /svc/$1/$2/$3;
+            proxy_redirect ~^/svc/([^/]+)/([1-9][0-9]*)/(.*)$ $pub_scheme://$http_host/svc/$1/$2/$3;
+            proxy_redirect ~^https?://[^/]+/svc/([^/]+)/([1-9][0-9]*)/(.*)$ $pub_scheme://$http_host/svc/$1/$2/$3;
             # keep redirects inside the prefix when they point back at the
             # proxy itself (absolute path, loopback, the entry host, or any
             # host on the entry port — covers LAN-IP/tunnel aliases);
             # external targets (SSO/OAuth, ...) pass through untouched
-            proxy_redirect ~^/(.*)$ /svc/$svcid/$slot/$1;
-            proxy_redirect ~^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?/(.*)$ /svc/$svcid/$slot/$3;
-            proxy_redirect ~^https?://[^/]+:__PORT__/(.*)$ /svc/$svcid/$slot/$1;
-            proxy_redirect http://$http_host/ /svc/$svcid/$slot/;
-            proxy_redirect https://$http_host/ /svc/$svcid/$slot/;
+            proxy_redirect ~^/(.*)$ $pub_scheme://$http_host/svc/$svcid/$slot/$1;
+            proxy_redirect ~^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?/(.*)$ $pub_scheme://$http_host/svc/$svcid/$slot/$3;
+            proxy_redirect ~^https?://[^/]+:__PORT__/(.*)$ $pub_scheme://$http_host/svc/$svcid/$slot/$1;
+            proxy_redirect http://$http_host/ $pub_scheme://$http_host/svc/$svcid/$slot/;
+            proxy_redirect https://$http_host/ $pub_scheme://$http_host/svc/$svcid/$slot/;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
