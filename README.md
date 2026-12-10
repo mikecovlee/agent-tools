@@ -8,7 +8,7 @@ generates one compose project per instance.
 ## Requirements
 
 - Linux host with docker + docker compose v2
-- Python 3 (stdlib only)
+- Python 3.8+ (stdlib only)
 - Image built from [`image/Dockerfile`](image/Dockerfile):
   Debian slim with [OpenCode](https://github.com/anomalyco/opencode),
   Miniconda, Node/npm, gcc/g++/cmake
@@ -51,6 +51,7 @@ $AGENT_TOOLS_HOME/            (default ~/agent-tools, mode 700)
 ## Commands
 
 ```
+agent-tools --version            # agent-tools release version
 agent-tools create <PATH>        # new dev container for a project dir
 agent-tools list                 # ID | PORTS | STATUS | WORKDIR
 agent-tools attach <ID>          # opencode TUI (--shell for plain bash)
@@ -60,7 +61,7 @@ agent-tools stop <ID>            # pause: container + volumes kept, zero CPU/RAM
 agent-tools start <ID>           # resume a stopped instance (seconds)
 agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
 agent-tools ports                # port block map
-agent-tools logs <ID>            # background opencode serve log
+agent-tools logs <ID>            # opencode serve log (works while stopped too)
 agent-tools passwd               # shared opencode web password
 agent-tools config [--sync-only] # edit shared config: validate + sync instances
 agent-tools status [--json]      # instances + docker/serve state

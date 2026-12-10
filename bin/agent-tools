@@ -6,6 +6,7 @@ conda volume, a private opencode-data volume, and shared read-only config
 + guardrail plugin mounts. Instances are generated compose projects under
 $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
 
+  agent-tools --version              release version
   agent-tools create <PATH>          new dev container for a project dir
   agent-tools list                   all instances
   agent-tools attach <ID>            interactive shell
@@ -70,6 +71,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(os.environ.get("AGENT_TOOLS_HOME") or (Path.home() / "agent-tools"))
+
+VERSION = "1.0.0"
 
 
 def _load_dotenv():
@@ -501,8 +504,22 @@ def cmd_ports(_):
 def cmd_logs(args):
     con = db()
     iid = resolve(con, args.id)
-    sh(["docker", "exec", f"dev-{iid}", "tail", "-n", "40",
-        "/var/log/opencode-serve.log"])
+    st = docker_state(iid)
+    if st == "absent":
+        sys.exit(f"agent-tools: dev-{iid} does not exist")
+    if st == "running":
+        sh(["docker", "exec", f"dev-{iid}", "tail", "-n", "40",
+            "/var/log/opencode-serve.log"])
+        return
+    # stopped container: exec is unavailable, but docker cp still reads
+    # its filesystem — logs stay inspectable while paused
+    with tempfile.TemporaryDirectory() as td:
+        r = sh(["docker", "cp", f"dev-{iid}:/var/log/opencode-serve.log", td],
+               check=False, capture=True)
+        f = Path(td) / "opencode-serve.log"
+        if r.returncode != 0 or not f.exists():
+            sys.exit("agent-tools: no serve log in the container")
+        print("\n".join(f.read_text(errors="replace").splitlines()[-40:]))
 
 
 def cmd_passwd(_):
@@ -792,6 +809,8 @@ def cmd_status(args):
 
 def main():
     ap = argparse.ArgumentParser(prog="agent-tools")
+    ap.add_argument("--version", action="version",
+                    version=f"agent-tools {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create")
     c.add_argument("path")
