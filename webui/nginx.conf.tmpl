@@ -140,7 +140,7 @@ http {
         location = /publish { return 404; }
         location = /publish/ { return 404; }
         location ~ "^/publish/(?<pubslug>[^/]+)$" {
-            return 302 $pub_scheme://$http_host/publish/$pubslug/;
+            return 302 $pub_scheme://$http_host/publish/$pubslug/$is_args$args;
         }
         location ~ "^/publish/(?<pubslug>[^/]+)/(?<rest>.*)$" {
             if ($pubport = "") { return 404; }

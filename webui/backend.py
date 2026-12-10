@@ -199,6 +199,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
@@ -254,6 +256,10 @@ class H(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             return self._send(400, {"error": "bad content-length"})
+        if n > 1_000_000:
+            # body is not drained — must not keep the connection alive
+            self.close_connection = True
+            return self._send(413, {"error": "body too large"})
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
@@ -266,24 +272,28 @@ class H(BaseHTTPRequestHandler):
 
 
 def _expiry_reaper():
-    """Enforce publication expiry without panel traffic: poll the registry
-    and render+reload ONLY when the active slug set changes (expired slugs
-    fall out of the nginx map -> 404; rows survive for re-enabling)."""
-    last = None
+    """Enforce publication expiry without panel traffic: render+reload
+    ONLY on true expiry transitions (a row that still exists but turned
+    inactive). Publish/unpublish/rename already refresh via their action
+    or CLI hook — reloading again here would cut SSE twice and mislabel
+    the audit trail."""
+    last = None  # slug -> active at previous tick
     while True:
         time.sleep(30)
         rc, out = run([sys.executable, BIN, "publications", "--json"], timeout=30)
         if rc != 0:
             continue
         try:
-            active = sorted(p["slug"] for p in json.loads(out) if p["active"])
+            cur = {p["slug"]: p["active"] for p in json.loads(out)}
         except Exception:
             continue
-        if last is not None and active != last:
-            gone = ",".join(sorted(set(last) - set(active))) or "-"
-            rrc, rout = refresh()
-            audit("expire", gone, rrc, "" if rrc == 0 else " " + rout[-200:])
-        last = active
+        if last is not None:
+            expired = sorted(s for s, a in cur.items() if last.get(s) and not a)
+            if expired:
+                rrc, rout = refresh()
+                audit("expire", ",".join(expired), rrc,
+                      "" if rrc == 0 else " " + rout[-200:])
+        last = cur
 
 
 if __name__ == "__main__":
