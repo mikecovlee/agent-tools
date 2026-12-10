@@ -14,6 +14,9 @@ services:
       AGENT_TOOLS_BLOCK: "__BLOCK__"
     volumes:
       - __HOME__:__HOME__
-      - __REPO__:__REPO__
+      # runtime code is read-only here: the backend/CLI/render only READ
+      # the repo (all writes go to $AGENT_TOOLS_HOME). :ro blocks the
+      # "container write primitive -> persistent root code exec" path.
+      - __REPO__:__REPO__:ro
 __PROJECTS_MOUNT__      - __HOME__/webui:/webui
       - /var/run/docker.sock:/var/run/docker.sock
