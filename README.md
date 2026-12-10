@@ -58,6 +58,7 @@ agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
 agent-tools ports                # port block map
 agent-tools logs <ID>            # background opencode serve log
 agent-tools passwd               # shared opencode web password
+agent-tools config [--sync-only] # edit shared config: validate + sync instances
 agent-tools status [--json]      # instances + docker/serve state
 agent-tools webui <ACTION>       # web panel: up|down|restart|build|reload|status
 ```
@@ -149,6 +150,25 @@ Via environment or `$AGENT_TOOLS_HOME/.env`:
 | `AGENT_TOOLS_WEBUI_PORT` | `8000` | webui entry port (panel + console) |
 | `AGENT_TOOLS_WEBUI_BACKEND` | `8711` | panel API port (loopback only) |
 | `AGENT_TOOLS_PROJECTS_ROOT` | *(unset)* | webui only: panel file-browser root, mounted read-only into the webui container; panel `create` stays inside it. The CLI never consults this (`create` takes any path) |
+
+### Shared instance config
+
+`$AGENT_TOOLS_HOME/config/*.jsonc` is mounted read-only into every instance
+at `/opt/agent/config` and materialized into `~/.config/opencode/` at each
+container start. To change it on running instances, use:
+
+```
+agent-tools config             # visudo-style: $EDITOR -> validate -> install -> sync
+agent-tools config --sync-only # validate + push the current file, no editor
+```
+
+The edit happens on a temp copy; invalid JSONC never reaches the installed
+file or the containers (re-edit prompt on failure). Sync writes each file
+**in place** (`cat >`) inside every running instance: opencode's config
+watcher pins the file inode, so replacing the file (rename, symlink,
+single-file bind mount) silently kills hot reload — in-place writes are the
+one form that reliably triggers it, and running serves apply the change
+without a restart. Container-local files (`cli.json`, `skills/`) are untouched.
 
 ## Conventions
 

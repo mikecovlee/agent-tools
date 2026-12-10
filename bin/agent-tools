@@ -15,6 +15,8 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
   agent-tools ports                  port block map
   agent-tools logs <ID>              background opencode serve log
   agent-tools passwd                 shared opencode web password
+  agent-tools config [--sync-only]   edit shared config (visudo-style:
+                                     validate on exit, then sync instances)
   agent-tools status [--json]        instances + docker/serve state
   agent-tools webui <ACTION>         web panel: up|down|restart|build|reload|status
 
@@ -42,13 +44,16 @@ Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
 """
 
 import argparse
+import fcntl
 import os
 import re
 import secrets
+import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -416,6 +421,165 @@ def serve_up(port):
         return False
 
 
+def _jsonc_validate(text):
+    """None when text is valid JSONC, else a human-readable error.
+    String-aware: strips // and /* */ comments and trailing commas,
+    then parses as JSON."""
+    import json
+
+    def scan(s, drop_commas):
+        out = []
+        i, n, in_str = 0, len(s), False
+        while i < n:
+            c = s[i]
+            if in_str:
+                out.append(c)
+                if c == "\\" and i + 1 < n:
+                    out.append(s[i + 1])
+                    i += 2
+                    continue
+                if c == '"':
+                    in_str = False
+                i += 1
+                continue
+            if c == '"':
+                in_str = True
+                out.append(c)
+                i += 1
+                continue
+            if not drop_commas and c == "/" and i + 1 < n:
+                if s[i + 1] == "/":
+                    j = s.find("\n", i)
+                    i = n if j < 0 else j
+                    continue
+                if s[i + 1] == "*":
+                    j = s.find("*/", i + 2)
+                    if j < 0:
+                        raise ValueError("unterminated /* comment")
+                    i = j + 2
+                    continue
+            if drop_commas and c == ",":
+                j = i + 1
+                while j < n and s[j] in " \t\r\n":
+                    j += 1
+                if j < n and s[j] in "]}":
+                    i += 1
+                    continue
+            out.append(c)
+            i += 1
+        return "".join(out)
+
+    try:
+        json.loads(scan(scan(text, False), True))
+        return None
+    except json.JSONDecodeError as e:
+        return f"line {e.lineno} col {e.colno}: {e.msg}"
+    except ValueError as e:
+        return str(e)
+
+
+def _config_sync():
+    """Push every shared *.jsonc into running instances with IN-PLACE writes.
+    opencode's config watcher pins the file inode: replacing the file
+    (rename, symlink, single-file bind mount) silently kills hot reload.
+    `cat >` truncates the existing inode — the one form proven to trigger
+    the watcher, so running serves pick the change up without a restart."""
+    files = sorted((ROOT / "config").glob("*.jsonc"))
+    if not files:
+        print("agent-tools: no *.jsonc in config dir; nothing to sync")
+        return
+    con = db()
+    ids = [r[0] for r in con.execute("SELECT id FROM instances ORDER BY port_base")]
+    running = [i for i in ids if docker_state(i) == "running"]
+    if not running:
+        print("agent-tools: no running instances (config materializes at start)")
+        return
+    failed = []
+    for iid in running:
+        ok = True
+        for f in files:
+            dest = f"/root/.config/opencode/{f.name}"
+            with open(f, "rb") as fh:
+                w = subprocess.run(
+                    ["docker", "exec", "-i", f"dev-{iid}", "sh", "-c",
+                     f"cat > {shlex.quote(dest)}"],
+                    stdin=fh, capture_output=True)
+            got = subprocess.run(
+                ["docker", "exec", f"dev-{iid}", "cat", dest],
+                capture_output=True)
+            if w.returncode != 0 or got.stdout != f.read_bytes():
+                ok = False
+        print(f"  {iid}: {'synced' if ok else 'FAILED'}")
+        if not ok:
+            failed.append(iid)
+    if failed:
+        sys.exit(f"agent-tools: sync failed for: {', '.join(failed)}")
+    print(f"agent-tools: synced to {len(running)} instance(s); "
+          "running serves hot-reload automatically")
+
+
+def cmd_config(args):
+    """visudo-style shared config edit: temp copy -> $EDITOR -> validate
+    -> atomic install -> in-place sync to running instances. A failed
+    validation never touches the installed config or the containers."""
+    cfgdir = ROOT / "config"
+    cfgdir.mkdir(parents=True, exist_ok=True)
+    target = cfgdir / "opencode.jsonc"
+    lock = open(cfgdir / ".edit.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("agent-tools: another config edit is in progress")
+    try:
+        orig = target.read_bytes() if target.exists() else b""
+        if args.sync_only:
+            err = _jsonc_validate(orig.decode()) if orig else "empty config"
+            if err:
+                sys.exit(f"agent-tools: config invalid: {err}")
+            _config_sync()
+            return
+        fd, tmpname = tempfile.mkstemp(suffix=".jsonc", dir=cfgdir)
+        os.close(fd)
+        tmp = Path(tmpname)
+        tmp.write_bytes(orig)
+        try:
+            editor = (os.environ.get("VISUAL") or os.environ.get("EDITOR")
+                      or next((shutil.which(e) for e in ("vi", "vim", "nano")
+                               if shutil.which(e)), None))
+            if not editor:
+                sys.exit("agent-tools: no editor found; set $EDITOR")
+            while True:
+                rc = subprocess.call([editor, str(tmp)])
+                if rc != 0:
+                    sys.exit(f"agent-tools: editor exited {rc}; "
+                             "config NOT installed")
+                new = tmp.read_bytes()
+                if new == orig:
+                    print("agent-tools: no changes "
+                          "(use --sync-only to push the current config)")
+                    return
+                try:
+                    err = _jsonc_validate(new.decode())
+                except UnicodeDecodeError:
+                    err = "not valid UTF-8"
+                if err is None:
+                    break
+                print(f"agent-tools: invalid config: {err}")
+                try:
+                    ans = input("Re-edit? [y/N] ").strip().lower()
+                except EOFError:
+                    ans = ""
+                if ans != "y":
+                    sys.exit("agent-tools: aborted; config NOT installed")
+            os.replace(tmp, target)
+            print(f"agent-tools: installed {target}")
+            _config_sync()
+        finally:
+            tmp.unlink(missing_ok=True)
+    finally:
+        lock.close()
+
+
 def cmd_status(args):
     import json
     con = db()
@@ -477,6 +641,10 @@ def main():
     l.add_argument("id")
     l.set_defaults(fn=cmd_logs)
     sub.add_parser("passwd").set_defaults(fn=cmd_passwd)
+    cf = sub.add_parser("config")
+    cf.add_argument("--sync-only", action="store_true",
+                    help="validate and push the current config without editing")
+    cf.set_defaults(fn=cmd_config)
     w = sub.add_parser("webui")
     w.add_argument("action",
                    choices=["up", "down", "restart", "build", "reload", "status"])
