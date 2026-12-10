@@ -111,6 +111,8 @@ tbody tr:last-child td:last-child{border-bottom-right-radius:15px}
 .gicon .ic{width:17px;height:17px;stroke-width:2}
 .gicon:disabled{opacity:.45;cursor:default}
 .gicon.logs{color:var(--acc)}
+.gicon.stop{color:var(--warn)}
+.gicon.start{color:var(--ok)}
 .gicon.regen{color:var(--vio)}
 .gicon.reset{color:var(--warn)}
 .gicon.remove{color:var(--bad)}
@@ -130,6 +132,8 @@ tbody tr:last-child td:last-child{border-bottom-right-radius:15px}
   transition:opacity .12s;box-shadow:var(--shadow);z-index:5}
 .gicon:hover::after,.gicon:focus-visible::after{opacity:1}
 .gicon.logs:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--panel2))}
+.gicon.stop:hover{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--panel2))}
+.gicon.start:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--panel2))}
 .gicon.regen:hover{border-color:var(--vio);background:color-mix(in srgb,var(--vio) 14%,var(--panel2))}
 .gicon.reset:hover{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--panel2))}
 .gicon.remove:hover{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 16%,var(--panel2))}
@@ -218,6 +222,8 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
 <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
 <symbol id="i-reset" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></symbol>
 <symbol id="i-power" viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="11"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
 <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
@@ -312,6 +318,9 @@ const I18N={
  en:{instances:"Instances",newInst:"New instance",
   thId:"Container",thState:"State",thDir:"Project dir",thActions:"Actions",
   logs:"Logs",regen:"Regenerate",reset:"Rebuild",remove:"Remove",
+  stop:"Stop",start:"Start",
+  stopConfirm:"Stop {id}? Running sessions are interrupted; files and volumes are kept.",
+  stopPubWarn:"{n} active publication(s) point at this instance — their links fail until it is started again.",
   console:"Open OpenCode console",
   openSvc:"Open proxied service in a new tab",
   create:"Create",close:"Close",pathPh:"/absolute/path/to/project",
@@ -337,6 +346,9 @@ const I18N={
  zh:{instances:"实例",newInst:"新建实例",
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
+  stop:"停止",start:"启动",
+  stopConfirm:"停止 {id}？运行中的会话会中断；文件与数据卷保留。",
+  stopPubWarn:"该实例有 {n} 个生效中的发布，停止期间链接不可用，启动后自动恢复。",
   console:"打开 OpenCode 控制台",
   openSvc:"在新标签打开反代服务",
   create:"创建",close:"关闭",pathPh:"/项目的绝对路径",
@@ -435,6 +447,9 @@ function row(i){
    <td class="wd col-dir">${esc(i.workdir)}</td>
    <td><div class="act">
      ${svc}
+     ${run
+       ?`<button class="gicon stop" data-a="stop" data-tip="${t('stop')}" aria-label="${t('stop')}">${ic('pause')}</button>`
+       :`<button class="gicon start" data-a="start" data-tip="${t('start')}" aria-label="${t('start')}">${ic('play')}</button>`}
      <button class="gicon logs" data-a="logs" data-tip="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" data-tip="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
      <button class="gicon reset" data-a="reset" data-tip="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
@@ -444,6 +459,14 @@ function row(i){
   if(pubBtn)pubBtn.onclick=()=>openPub(i.id,
     parseInt(document.getElementById('svc-'+i.id).value,10),i.port_base);
   tr.querySelector('[data-a=logs]').onclick=e=>showLogs(i.id,e.currentTarget);
+  tr.querySelector(run?'[data-a=stop]':'[data-a=start]').onclick=e=>{
+    if(!run)return act({op:'start',id:i.id},e.currentTarget);
+    let m=t('stopConfirm',{id:i.id});
+    const n=activePubsByIid[i.id]||0;
+    if(n)m+="\n"+t('stopPubWarn',{n});
+    if(!confirm(m))return msg(t('cancelled',{op:t('stop')}),true);
+    act({op:'stop',id:i.id},e.currentTarget);
+  };
   const svcBtn=tr.querySelector('[data-a=svc]');
   if(svcBtn)svcBtn.onclick=()=>window.open(
     location.origin+'/svc/'+encodeURIComponent(i.id)+'/'+document.getElementById('svc-'+i.id).value+'/','_blank');
@@ -456,6 +479,7 @@ function row(i){
 /* ---- publications (capability URLs) ---- */
 let pubMode=null;
 let slotsByIid={};  // refreshed by load(): iid -> slots with a real listener
+let activePubsByIid={};  // refreshed by load(): iid -> count of active publications
 function openPub(id,slot,portBase){
   pubMode={op:'publish',id,slot};
   $("#pubtitle").textContent=t('pubTitle',{target:id+':'+(portBase+slot)});
@@ -550,6 +574,8 @@ async function load(){
   slotsByIid={};
   for(const i of d.instances)slotsByIid[i.id]=i.slots_used||[];
   const pubs=Array.isArray(d.publications)?d.publications:[];
+  activePubsByIid={};
+  for(const p of pubs)if(p.active)activePubsByIid[p.iid]=(activePubsByIid[p.iid]||0)+1;
   $("#pubcount").textContent=pubs.length;
   const pt=$("#pubrows");pt.replaceChildren();
   for(const p of pubs)pt.appendChild(pubrow(p));

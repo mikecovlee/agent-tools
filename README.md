@@ -56,6 +56,8 @@ agent-tools list                 # ID | PORTS | STATUS | WORKDIR
 agent-tools attach <ID>          # opencode TUI (--shell for plain bash)
 agent-tools regenerate <ID>      # rewrite compose from current template + recreate
 agent-tools reset <ID> [--wipe]  # rebuild container; --wipe drops volumes
+agent-tools stop <ID>            # pause: container + volumes kept, zero CPU/RAM
+agent-tools start <ID>           # resume a stopped instance (seconds)
 agent-tools remove <ID> [--purge]    # destroy instance; --purge drops volumes
 agent-tools ports                # port block map
 agent-tools logs <ID>            # background opencode serve log
@@ -80,9 +82,9 @@ port** into the whole console — no per-instance ports, subdomains or TLS
 names needed (works with one plain HTTP tunnel):
 
 ```
-http://HOST:8000/hub/          management dashboard (create/reset/regenerate/
-                                remove/logs, live state, typed confirmations,
-                                file browser; zh/en + light/dark toggles)
+http://HOST:8000/hub/          management dashboard (create/stop/start/reset/
+                                regenerate/remove/logs, live state, typed
+                                confirmations, file browser; zh/en + light/dark)
 http://HOST:8000/               the OpenCode console: the app's own hub UI
 http://HOST:8000/instances/ID/  instance ID as a server base (path-preserved)
 http://HOST:8000/publish/SLUG/  public capability URL for one container port
@@ -227,6 +229,11 @@ without a restart. Container-local files (`cli.json`, `skills/`) are untouched.
   and never inside a project directory.
 - `regenerate` re-renders an instance's compose file from the current
   template and recreates the container; ids, ports and volumes are kept.
+- `stop` / `start` pause and resume an instance without recreating it:
+  the container filesystem and volumes survive, CPU/RAM drop to zero,
+  and the restart policy (`unless-stopped`) keeps it stopped across host
+  reboots. The port block stays reserved; active publications keep their
+  rows and simply show "no listener" until the instance is started again.
 - Within each port block, the first port is the auto-started
   `opencode serve` (Web UI/API, HTTP basic auth user `opencode`);
   the remaining ports are free for project services (bind `0.0.0.0`).

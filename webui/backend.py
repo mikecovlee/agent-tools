@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 ALLOWED = {"create", "reset", "regenerate", "remove", "logs", "ports",
+           "stop", "start",
            "publish", "unpublish", "pub-extend", "pub-rename"}
 TTLS = ("48h", "7d", "30d", "forever")
 
@@ -131,7 +132,7 @@ def do_action(body):
             argv.append("--wipe")
         if op == "remove" and body.get("purge"):
             argv.append("--purge")
-    elif op in ("regenerate", "logs"):
+    elif op in ("regenerate", "logs", "stop", "start"):
         if not iid:
             return 400, {"error": "id required"}
         argv += [op, iid]
@@ -169,7 +170,9 @@ def do_action(body):
     note = (" wipe=1" if op == "reset" and body.get("wipe") else
             " purge=1" if op == "remove" and body.get("purge") else "")
     audit(op, iid or slug or str(body.get("path") or "-"), rc, note)
-    if rc == 0 and op not in ("logs", "ports"):
+    # stop/start change docker state only — the nginx instance map is
+    # registry-driven, so no render+reload (and no SSE cut) is needed
+    if rc == 0 and op not in ("logs", "ports", "stop", "start"):
         rrc, rout = refresh()
         if rrc != 0:
             out += "\nwebui reload: " + rout

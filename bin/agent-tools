@@ -10,6 +10,8 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
   agent-tools list                   all instances
   agent-tools attach <ID>            interactive shell
   agent-tools reset <ID> [--wipe]    rebuild container (--wipe drops volumes)
+  agent-tools stop <ID>              pause instance (container + volumes kept)
+  agent-tools start <ID>             resume a stopped instance
   agent-tools remove <ID> [--purge]      destroy instance (--purge drops volumes)
   agent-tools regenerate <ID>        rewrite compose + recreate (volumes kept)
   agent-tools ports                  port block map
@@ -323,6 +325,30 @@ def cmd_reset(args):
     compose(iid, "down", *(["--volumes"] if args.wipe else []), check=False)
     compose(iid, "up", "-d")
     print(f"reset dev-{iid} (volumes {'wiped' if args.wipe else 'kept'})")
+
+
+def cmd_stop(args):
+    con = db()
+    iid = resolve(con, args.id)
+    if docker_state(iid) == "absent":
+        sys.exit(f"agent-tools: dev-{iid} does not exist (regenerate to recreate)")
+    # stop (not down): the container and its filesystem survive, so start
+    # resumes in seconds without recreating anything. restart policy is
+    # unless-stopped -> stays stopped across host reboots.
+    compose(iid, "stop")
+    print(f"stopped dev-{iid} (container + volumes kept; 'start' resumes)")
+
+
+def cmd_start(args):
+    con = db()
+    iid = resolve(con, args.id)
+    if docker_state(iid) == "absent":
+        compose(iid, "up", "-d")
+    else:
+        compose(iid, "start")
+    print(f"started dev-{iid}")
+    # no webui reload hook for stop/start: the nginx instance map is
+    # registry-driven, not docker-state-driven — nothing to re-render.
 
 
 def cmd_rm(args):
@@ -787,6 +813,12 @@ def main():
     g = sub.add_parser("regenerate")
     g.add_argument("id")
     g.set_defaults(fn=cmd_regenerate)
+    st = sub.add_parser("stop")
+    st.add_argument("id")
+    st.set_defaults(fn=cmd_stop)
+    sa = sub.add_parser("start")
+    sa.add_argument("id")
+    sa.set_defaults(fn=cmd_start)
     sub.add_parser("ports").set_defaults(fn=cmd_ports)
     l = sub.add_parser("logs")
     l.add_argument("id")
