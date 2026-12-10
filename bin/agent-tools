@@ -19,8 +19,9 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
                                      validate on exit, then sync instances)
   agent-tools status [--json]        instances + docker/serve state
   agent-tools webui <ACTION>         web panel: up|down|restart|build|reload|status
-  agent-tools publish <ID> [--ttl 48h|7d|30d|forever] [--slug NAME]
+  agent-tools publish <ID> <SLOT> [--ttl 48h|7d|30d|forever] [--slug NAME]
                                      public capability URL /publish/<slug>/
+                                     for the service on port block slot SLOT
   agent-tools publications [--json]  published slugs + expiry state
   agent-tools pub-extend <SLUG> [--ttl ...]   renew / re-enable from now
   agent-tools pub-rename <OLD> <NEW> change slug (old URL dies)
@@ -33,8 +34,9 @@ the app's own server connections under a path-preserved base:
     /hub/            management dashboard
     /                the OpenCode console (all projects seeded by hubseed)
     /instances/<ID>/ server base for instance <ID>
-    /publish/<slug>/ public capability URL for an instance (no SSO at the
-                     edge; the random slug IS the credential, with expiry)
+    /publish/<slug>/ public capability URL for one container port (no SSO
+                     at the edge; the random slug IS the credential, with
+                     expiry; same prefix-stripped proxying as /svc/)
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)
@@ -158,9 +160,19 @@ def db():
     )
     con.execute(
         "CREATE TABLE IF NOT EXISTS publications("
-        " slug TEXT PRIMARY KEY, iid TEXT NOT NULL,"
+        " slug TEXT PRIMARY KEY, iid TEXT NOT NULL, slot INTEGER NOT NULL,"
         " created_at TEXT NOT NULL, expires_at TEXT)"
     )
+    # pre-release schema (instance-level publishing) never held production
+    # data; publications target a port block slot now
+    cols = {r[1] for r in con.execute("PRAGMA table_info(publications)")}
+    if "slot" not in cols:
+        con.execute("DROP TABLE publications")
+        con.execute(
+            "CREATE TABLE publications("
+            " slug TEXT PRIMARY KEY, iid TEXT NOT NULL, slot INTEGER NOT NULL,"
+            " created_at TEXT NOT NULL, expires_at TEXT)"
+        )
     con.commit()
     return con
 
@@ -342,12 +354,15 @@ def pub_rows(con):
     """All publications with derived active/expired state (expiry is a
     pure function of expires_at; expired rows are kept for re-enabling)."""
     now = datetime.now(timezone.utc)
+    ports = dict(con.execute("SELECT id, port_base FROM instances"))
     out = []
-    for slug, iid, created, exp in con.execute(
-            "SELECT slug,iid,created_at,expires_at FROM publications"
+    for slug, iid, slot, created, exp in con.execute(
+            "SELECT slug,iid,slot,created_at,expires_at FROM publications"
             " ORDER BY created_at"):
         out.append({
-            "slug": slug, "iid": iid, "created_at": created, "expires_at": exp,
+            "slug": slug, "iid": iid, "slot": slot,
+            "port": ports.get(iid, 0) + slot,
+            "created_at": created, "expires_at": exp,
             "active": exp is None or datetime.fromisoformat(exp) > now,
         })
     return out
@@ -379,15 +394,21 @@ def _pub_check_slug(con, slug, old=None):
 def cmd_publish(args):
     con = db()
     iid = resolve(con, args.id)
+    if not 1 <= args.slot < BLOCK:
+        sys.exit(f"agent-tools: slot must be 1..{BLOCK - 1} "
+                 f"(port block offset, same as /svc/)")
     slug = args.slug or secrets.token_hex(4)
     _pub_check_slug(con, slug)
-    con.execute("INSERT INTO publications VALUES(?,?,?,?)",
-                (slug, iid,
+    con.execute("INSERT INTO publications VALUES(?,?,?,?,?)",
+                (slug, iid, args.slot,
                  datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  _pub_expiry(args.ttl)))
     con.commit()
-    print(f"published {iid} at /publish/{slug}/  (ttl {args.ttl})")
-    print("  anyone with the link gets FULL control of this instance")
+    pb = con.execute("SELECT port_base FROM instances WHERE id=?",
+                     (iid,)).fetchone()[0]
+    print(f"published {iid}:{pb + args.slot} at /publish/{slug}/  "
+          f"(ttl {args.ttl})")
+    print("  anyone with the link reaches this service unauthenticated")
     _webui_reload_hook()
 
 
@@ -429,9 +450,9 @@ def cmd_publications(args):
     if not rows:
         print("no publications")
         return
-    print(f"{'SLUG':<20} {'INSTANCE':<28} {'STATE':<8} EXPIRES")
+    print(f"{'SLUG':<20} {'TARGET':<32} {'STATE':<8} EXPIRES")
     for p in rows:
-        print(f"{p['slug']:<20} {p['iid']:<28} "
+        print(f"{p['slug']:<20} {p['iid'] + ':' + str(p['port']):<32} "
               f"{'active' if p['active'] else 'expired':<8} "
               f"{p['expires_at'] or 'forever'}")
 
@@ -779,6 +800,7 @@ def main():
     s.set_defaults(fn=cmd_status)
     p = sub.add_parser("publish")
     p.add_argument("id")
+    p.add_argument("slot", type=int, help="port block offset 1..BLOCK-1 (as /svc/)")
     p.add_argument("--ttl", choices=list(TTL_SECONDS), default="48h")
     p.add_argument("--slug", help="custom slug instead of a random 8-hex one")
     p.set_defaults(fn=cmd_publish)

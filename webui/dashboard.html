@@ -268,7 +268,7 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
 <div class="card">
 <table>
 <thead><tr>
-<th data-i18n="thSlug"></th><th data-i18n="thInstance"></th>
+<th data-i18n="thSlug"></th><th data-i18n="thTarget"></th>
 <th data-i18n="thExpiry"></th>
 <th style="text-align:right" data-i18n="thActions"></th>
 </tr></thead>
@@ -322,9 +322,9 @@ const I18N={
   typeConfirm:"Type the instance id to confirm {op}:",cancelled:"{op} cancelled",
   purge:"Also PURGE volumes (sessions + conda env)?",done:"done",failed:"failed",
   absPath:"absolute path required",toLight:"Light",toDark:"Dark",
-  published:"Published",thSlug:"Public link",thInstance:"Instance",thExpiry:"Expiry",
-  publish:"Publish",pubTitle:"Publish {id}",
-  pubWarn:"Anyone with the link gets FULL control of this instance (run commands, read code, see sessions). The link is the only credential.",
+  published:"Published",thSlug:"Public link",thTarget:"Target (instance:port)",thExpiry:"Expiry",
+  publish:"Publish selected port",pubTitle:"Publish {target}",
+  pubWarn:"Anyone with the link reaches this service without login. Whether it is read-only depends on the service itself.",
   ttl:"Valid for",ttl48:"48 hours",ttl7:"7 days",ttl30:"30 days",ttlForever:"Forever",
   extend:"Extend / re-enable",extendTitle:"Extend {slug}",extendOk:"Apply",
   rename:"Rename slug",renamePrompt:"New slug ([a-z0-9-], 1-64 chars). The old link dies immediately:",
@@ -346,9 +346,9 @@ const I18N={
   typeConfirm:"请输入实例 ID 以确认{op}：",cancelled:"已取消{op}",
   purge:"是否同时清除数据卷（会话 + conda 环境）？",done:"完成",failed:"失败",
   absPath:"需要绝对路径",toLight:"浅色",toDark:"深色",
-  published:"已发布",thSlug:"公开链接",thInstance:"实例",thExpiry:"有效期",
-  publish:"发布",pubTitle:"发布 {id}",
-  pubWarn:"任何拿到链接的人都能完全控制该实例（执行命令、读取代码、查看会话）。链接即唯一凭证。",
+  published:"已发布",thSlug:"公开链接",thTarget:"目标（实例:端口）",thExpiry:"有效期",
+  publish:"发布所选端口",pubTitle:"发布 {target}",
+  pubWarn:"任何拿到链接的人都能免登录访问该服务；是否只读取决于服务自身。",
   ttl:"有效期",ttl48:"48 小时",ttl7:"7 天",ttl30:"30 天",ttlForever:"永久",
   extend:"续期 / 重新启用",extendTitle:"续期 {slug}",extendOk:"生效",
   rename:"改发布名",renamePrompt:"新发布名（[a-z0-9-]，1–64 位）。旧链接立即失效：",
@@ -422,6 +422,7 @@ function row(i){
       ${slots.map(n=>`<option value="${n}">${i.port_base+n}</option>`).join('')}
     </select>
     <button class="gicon svc" data-a="svc" data-tip="${t('openSvc')}" aria-label="${t('openSvc')}">${ic('open')}</button>
+    <button class="gicon pub" data-a="pub" data-tip="${t('publish')}" aria-label="${t('publish')}">${ic('globe')}</button>
     <span class="sep"></span>`:``;
   tr.innerHTML=`
    <td><div class="id">${esc(i.id)}</div><div class="ports">${ic('ports')}${esc(i.ports)}</div></td>
@@ -432,13 +433,14 @@ function row(i){
    <td class="wd col-dir">${esc(i.workdir)}</td>
    <td><div class="act">
      ${svc}
-     <button class="gicon pub" data-a="pub" data-tip="${t('publish')}" aria-label="${t('publish')}">${ic('globe')}</button>
      <button class="gicon logs" data-a="logs" data-tip="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" data-tip="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
      <button class="gicon reset" data-a="reset" data-tip="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
      <button class="gicon remove" data-a="remove" data-tip="${t('remove')}" aria-label="${t('remove')}">${ic('trash')}</button>
    </div></td>`;
-  tr.querySelector('[data-a=pub]').onclick=()=>openPub(i.id);
+  const pubBtn=tr.querySelector('[data-a=pub]');
+  if(pubBtn)pubBtn.onclick=()=>openPub(i.id,
+    parseInt(document.getElementById('svc-'+i.id).value,10),i.port_base);
   tr.querySelector('[data-a=logs]').onclick=e=>showLogs(i.id,e.currentTarget);
   const svcBtn=tr.querySelector('[data-a=svc]');
   if(svcBtn)svcBtn.onclick=()=>window.open(
@@ -451,9 +453,9 @@ function row(i){
 
 /* ---- publications (capability URLs) ---- */
 let pubMode=null;
-function openPub(id){
-  pubMode={op:'publish',id};
-  $("#pubtitle").textContent=t('pubTitle',{id});
+function openPub(id,slot,portBase){
+  pubMode={op:'publish',id,slot};
+  $("#pubtitle").textContent=t('pubTitle',{target:id+':'+(portBase+slot)});
   $("#pubwarn").style.display="";
   $("#puboklabel").textContent=t('publish');
   $("#pubttl").value="48h";
@@ -495,7 +497,7 @@ function pubrow(p){
     :sp('clock',true,t('expLeft',{t:fmtLeft(left)}),'ok');
   tr.innerHTML=`
    <td><a class="publink" href="/publish/${encodeURIComponent(p.slug)}/" target="_blank" rel="noopener">/publish/${esc(p.slug)}/</a></td>
-   <td class="id">${esc(p.iid)}</td>
+   <td class="id">${esc(p.iid)}:${esc(p.port)}</td>
    <td>${chip}</td>
    <td><div class="act">
      <button class="gicon copy" data-a="copy" data-tip="${t('copyLink')}" aria-label="${t('copyLink')}">${ic('copy')}</button>

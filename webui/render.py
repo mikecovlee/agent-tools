@@ -54,7 +54,7 @@ def registry(root):
         ).fetchone()
         try:
             pubs = con.execute(
-                "SELECT slug, iid, expires_at FROM publications"
+                "SELECT slug, iid, slot, expires_at FROM publications"
             ).fetchall()
         except sqlite3.OperationalError:
             pubs = []  # registry predates the publications table
@@ -86,14 +86,14 @@ def main():
     ports = dict(inst)
     now = datetime.now(timezone.utc)
     pubmap = []
-    for slug, iid, exp in pubs:
+    for slug, iid, slot, exp in pubs:
         if not ident.match(slug):
             sys.exit(f"render: refusing unsafe slug in map: {slug!r}")
         if iid not in ports:
             continue
         if exp is not None and datetime.fromisoformat(exp) <= now:
             continue
-        pubmap.append(f'"{slug}" {ports[iid]};')
+        pubmap.append(f'"{slug}" {ports[iid] + slot};')
     pubmap = " ".join(pubmap)
     block = int(os.environ.get("AGENT_TOOLS_BLOCK", "10"))
     svc = " ".join(

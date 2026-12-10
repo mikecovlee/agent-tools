@@ -63,8 +63,9 @@ agent-tools passwd               # shared opencode web password
 agent-tools config [--sync-only] # edit shared config: validate + sync instances
 agent-tools status [--json]      # instances + docker/serve state
 agent-tools webui <ACTION>       # web panel: up|down|restart|build|reload|status
-agent-tools publish <ID> [--ttl 48h|7d|30d|forever] [--slug NAME]
+agent-tools publish <ID> <SLOT> [--ttl 48h|7d|30d|forever] [--slug NAME]
                                  # public capability URL /publish/<slug>/
+                                 # for the service on port block slot SLOT
 agent-tools publications [--json]    # published slugs + expiry state
 agent-tools pub-extend <SLUG> [--ttl ...]  # renew / re-enable from now
 agent-tools pub-rename <OLD> <NEW>   # change slug (old URL dies)
@@ -84,7 +85,7 @@ http://HOST:8000/hub/          management dashboard (create/reset/regenerate/
                                 file browser; zh/en + light/dark toggles)
 http://HOST:8000/               the OpenCode console: the app's own hub UI
 http://HOST:8000/instances/ID/  instance ID as a server base (path-preserved)
-http://HOST:8000/publish/SLUG/  public capability URL for an instance (see below)
+http://HOST:8000/publish/SLUG/  public capability URL for one container port
 ```
 
 With `AGENT_TOOLS_PROJECTS_ROOT` set, the panel's "New instance" form gets a
@@ -106,12 +107,15 @@ doubles as a "which services are up" indicator.
 
 ### Public capability URLs (/publish/)
 
-`publish` exposes one instance at `/publish/<slug>/` — the same
-path-preserved server base as `/instances/<id>/`, but meant for sharing:
-when the entry sits behind an SSO edge (e.g. Authelia), the edge bypasses
+`publish <ID> <SLOT>` exposes ONE container port — the same port-block
+slot the `/svc/` debug proxy uses — at `/publish/<slug>/`, with exactly
+the `/svc/` proxying semantics (prefix stripped, redirect rewriting,
+`X-Forwarded-Prefix`, WebSocket, no buffering). Meant for sharing: when
+the entry sits behind an SSO edge (e.g. Authelia), the edge bypasses
 `^/publish(/.*)?$` once, statically, and **the slug IS the credential**.
 All publication state lives in the agent-tools registry; the edge never
-changes per publication.
+changes per publication. The shared opencode password is NOT injected
+toward published services — targets are arbitrary services, not opencode.
 
 - default slug: 8 hex chars (32 bits); `--slug` / panel rename accept
   `[a-z0-9-]{1,64}` — renaming kills the old URL immediately
@@ -119,18 +123,22 @@ changes per publication.
   (the slug falls out of the nginx map → uniform 404); the registry row
   survives and can be re-enabled from the panel at any time. A backend
   reaper thread enforces expiry within ~30s, no panel traffic needed.
-- panel: per-instance publish button (with a full-control warning dialog)
-  and a published list at the bottom — copy link / extend / rename /
-  unpublish
+- panel: publish button next to the svc dropdown (publishes the selected
+  port, with a warning + TTL dialog) and a published list at the bottom —
+  copy link / extend / rename / unpublish
 - per-IP `limit_req` (10r/s, burst 40, 429 on excess) on the prefix
   blunts slug enumeration; normal browsing and SSE are unaffected
 - removing an instance cascades its publications; `regenerate` keeps them
 
-Public means FULL control of that instance (commands, code, sessions) —
-opencode has no read-only mode. `/hub/`, `/instances/` and `/svc/` stay
-protected. An SSO edge bypassing this prefix should also reject raw
-dot-segments (`..`, `%2e`) under it, so encoded traversal cannot ride the
-bypass into protected locations after the proxy normalizes the path.
+Anyone with the link reaches the service unauthenticated; whether that
+is read-only depends on the service itself. `/hub/`, `/instances/` and
+`/svc/` stay protected. An SSO edge bypassing this prefix should also
+reject raw dot-segments (`..`, `%2e`) under it, so encoded traversal
+cannot ride the bypass into protected locations after the proxy
+normalizes the path, and rate-limit the prefix there (unknown-slug 404s
+are emitted in nginx's rewrite phase, before webui-side limit_req runs).
+The known `/svc/` limitation applies: prefix-stripped proxying cannot
+cover services with hardcoded absolute paths.
 
 ### How the hub works
 

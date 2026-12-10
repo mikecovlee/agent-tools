@@ -140,10 +140,16 @@ def do_action(body):
     elif op == "publish":
         if not iid:
             return 400, {"error": "id required"}
+        try:
+            slot = int(body.get("slot"))
+        except (TypeError, ValueError):
+            return 400, {"error": "slot required (port block offset)"}
+        if not 1 <= slot < BLOCK:
+            return 400, {"error": f"slot must be 1..{BLOCK - 1}"}
         ttl = str(body.get("ttl") or "48h")
         if ttl not in TTLS:
             return 400, {"error": "ttl must be one of " + "|".join(TTLS)}
-        argv += ["publish", iid, "--ttl", ttl]
+        argv += ["publish", iid, str(slot), "--ttl", ttl]
     elif op in ("unpublish", "pub-extend", "pub-rename"):
         if not slug:
             return 400, {"error": "slug required"}

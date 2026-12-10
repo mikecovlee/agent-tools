@@ -28,9 +28,10 @@ http {
     #   /hub/api/...          panel API (proxied to the loopback backend)
     #   /instances/<iid>/     server base for instance <iid>
     #   /instances/manifest.json  connection list (render.py-generated)
-    #   /publish/<slug>/     public capability URL (edge SSO bypasses this
-    #                        prefix; the slug IS the credential, expiry
-    #                        drops it from the map -> 404)
+    #   /publish/<slug>/     public capability URL for one container port
+    #                        (edge SSO bypasses this prefix; the slug IS
+    #                        the credential, expiry drops it from the map
+    #                        -> 404; proxying semantics identical to /svc)
     #   everything else       pool: first live instance
     #
     # The shared OpenCode web password is injected here, never sent to
@@ -44,9 +45,9 @@ http {
     map $hubsse $eventport { default ""; __MAP__ }
     # /svc/<iid>/<slot>/ debug proxy (unknown keys -> "" -> 404)
     map $svckey $svcport { default ""; __SVC_MAP__ }
-    # /publish/<slug>/ capability URLs (unknown/expired slugs -> "" -> 404)
+    # /publish/<slug>/ capability URLs, one container port per slug
+    # (unknown/expired slugs -> "" -> 404)
     map $pubslug $pubport { default ""; __PUB_MAP__ }
-    map $pubsse $pubeventport { default ""; __PUB_MAP__ }
 
     # blunt slug enumeration on the public prefix: per-IP rate cap
     # (normal browsing and long-lived SSE are unaffected)
@@ -131,34 +132,43 @@ http {
             proxy_send_timeout 7d;
         }
 
-        # ---- public capability URLs (no edge auth; slug IS the credential) ----
+        # ---- public capability URLs: one container port per slug ----
+        # same prefix-stripped proxying as /svc (redirect rewriting,
+        # X-Forwarded-Prefix), minus edge auth: the slug IS the credential.
+        # No Authorization injection — targets are arbitrary services, not
+        # opencode; the shared web password must never leak to them.
         location = /publish { return 404; }
         location = /publish/ { return 404; }
-        location ~ "^/publish/(?<pubsse>[^/]+)/api/event$" {
-            if ($pubeventport = "") { return 404; }
-            limit_req zone=publish burst=40 nodelay;
-            proxy_http_version 1.1;
-            proxy_pass http://127.0.0.1:$pubeventport/api/event;
-            proxy_set_header Host $host;
-            proxy_set_header Authorization "__AUTH__";
-            proxy_set_header Connection '';
-            proxy_buffering off;
-            proxy_cache off;
-            proxy_read_timeout 7d;
-            proxy_send_timeout 7d;
-        }
         location ~ "^/publish/(?<pubslug>[^/]+)$" {
             return 302 $pub_scheme://$http_host/publish/$pubslug/;
         }
         location ~ "^/publish/(?<pubslug>[^/]+)/(?<rest>.*)$" {
             if ($pubport = "") { return 404; }
             limit_req zone=publish burst=40 nodelay;
-            proxy_http_version 1.1;
             proxy_pass http://127.0.0.1:$pubport/$rest$is_args$args;
+            # prefix-aware services may already emit prefixed targets —
+            # pass those through unchanged so the prefix is never doubled
+            proxy_redirect ~^/publish/([^/]+)/(.*)$ $pub_scheme://$http_host/publish/$1/$2;
+            proxy_redirect ~^https?://[^/]+/publish/([^/]+)/(.*)$ $pub_scheme://$http_host/publish/$1/$2;
+            # keep redirects inside the prefix when they point back at the
+            # proxy itself; external targets pass through untouched
+            proxy_redirect ~^/(.*)$ $pub_scheme://$http_host/publish/$pubslug/$1;
+            proxy_redirect ~^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?/(.*)$ $pub_scheme://$http_host/publish/$pubslug/$3;
+            proxy_redirect ~^https?://[^/]+:__PORT__/(.*)$ $pub_scheme://$http_host/publish/$pubslug/$1;
+            proxy_redirect http://$http_host/ $pub_scheme://$http_host/publish/$pubslug/;
+            proxy_redirect https://$http_host/ $pub_scheme://$http_host/publish/$pubslug/;
+            proxy_http_version 1.1;
             proxy_set_header Host $host;
-            proxy_set_header Authorization "__AUTH__";
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Host $host;
+            # de-facto standard: prefix-aware frameworks build correct URLs
+            proxy_set_header X-Forwarded-Prefix /publish/$pubslug;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $connection_upgrade;
+            # published services may stream (SSE); never buffer
+            proxy_buffering off;
+            proxy_cache off;
             proxy_read_timeout 7d;
             proxy_send_timeout 7d;
         }
