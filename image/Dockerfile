@@ -7,6 +7,8 @@ ENV http_proxy=${PROXY} https_proxy=${PROXY} HTTP_PROXY=${PROXY} HTTPS_PROXY=${P
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git bash xz-utils \
+      openssh-client rsync jq unzip zip less procps nano \
+      iputils-ping dnsutils \
       nodejs npm build-essential cmake \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://github.com/anomalyco/opencode/releases/download/v${OC_VERSION}/opencode-linux-x64.tar.gz \

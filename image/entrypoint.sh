@@ -7,6 +7,18 @@ if [ -d /opt/agent/config ]; then
   cp -f /opt/agent/config/*.jsonc /root/.config/opencode/ 2>/dev/null || true
 fi
 
+# materialize shared ssh key (host copy is the source of truth).
+# known_hosts is intentionally not seeded: TOFU via accept-new below.
+mkdir -p /root/.ssh && chmod 700 /root/.ssh
+if [ -d /opt/agent/ssh ]; then
+  cp -f /opt/agent/ssh/id_* /root/.ssh/ 2>/dev/null || true
+  chmod 600 /root/.ssh/id_* 2>/dev/null || true
+fi
+printf 'Host *\n    StrictHostKeyChecking accept-new\n' > /root/.ssh/config
+chmod 600 /root/.ssh/config
+# NFS-mounted projects are owned by the host uid, not container root
+git config --global safe.directory '*'
+
 # seed conda on first start
 if [ ! -x /opt/conda/bin/conda ]; then
   echo "seeding /opt/conda from image..."
@@ -37,6 +49,7 @@ if [ -n "${AGENT_ID:-}" ]; then
 | \`/root/.local/share/opencode\` | docker volume \`${AGENT_ID}-db\` | OpenCode sessions, auth, logs |
 | \`/root/.cache/opencode\` | host dir (shared, rw) | npm plugin cache |
 | \`/opt/agent/config\` | host dir (read-only) | source of ~/.config/opencode |
+| \`/opt/agent/ssh\` | host dir (read-only) | source of ~/.ssh keys (shared, all instances) |
 | \`/opt/jev-plugin\` | host dir (read-only) | jev guardrail plugin source |
 | \`/workspace\` itself | container layer | ephemeral; only the contract file |
 

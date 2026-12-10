@@ -38,6 +38,8 @@ $AGENT_TOOLS_HOME/            (default ~/agent-tools, mode 700)
 ├── agent-tools.db            # sqlite registry (instances + shared password)
 ├── .env                      # optional KEY=VALUE config overrides
 ├── config/                   # shared opencode.jsonc, mounted :ro
+├── ssh/                      # shared SSH key (id_ed25519), mounted :ro;
+│                             #   materialized to ~/.ssh at every start
 ├── jev-plugin/               # guardrail plugin source, mounted :ro
 ├── cache/                    # shared npm plugin cache (rw)
 ├── webui/                    # rendered nginx.conf (600), dashboard, compose

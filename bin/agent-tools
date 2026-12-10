@@ -111,6 +111,7 @@ COMPOSE_TMPL = """services:
       - {iid}-db:/root/.local/share/opencode
       - {iid}-conda:/opt/conda
       - {root}/config:/opt/agent/config:ro
+      - {root}/ssh:/opt/agent/ssh:ro
       - {root}/jev-plugin:/opt/jev-plugin:ro
       - {root}/cache:/root/.cache/opencode
     working_dir: /workspace
@@ -225,6 +226,13 @@ def render_instance(con, iid, workdir, pb):
     (inst / "README.md").write_text(
         f"# {iid}\nworkdir: {workdir}\nports: {pb}-{pb + BLOCK - 1}\n"
         f"attach: agent-tools attach {iid}\n")
+    # the panel backend invokes the CLI as root; keep instance state
+    # owned by the host user (ROOT's owner) so the unprivileged CLI
+    # can still manage panel-created instances
+    if os.geteuid() == 0:
+        st = os.stat(ROOT)
+        for p in (inst, inst / "docker-compose.yml", inst / "README.md"):
+            os.chown(p, st.st_uid, st.st_gid)
 
 
 def cmd_create(args):
