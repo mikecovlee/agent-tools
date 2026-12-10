@@ -115,6 +115,10 @@ tbody tr:last-child td:last-child{border-bottom-right-radius:15px}
 .gicon.reset{color:var(--warn)}
 .gicon.remove{color:var(--bad)}
 .gicon.svc{color:var(--ok)}
+.gicon.pub{color:var(--g1)}
+.gicon.copy{color:var(--acc)}
+.gicon.extend{color:var(--warn)}
+.gicon.rename{color:var(--vio)}
 .act .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px}
 .svcSel{height:34px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);
   color:var(--tx);font:inherit;font-size:12px;padding:0 6px;cursor:pointer;outline:none}
@@ -129,6 +133,22 @@ tbody tr:last-child td:last-child{border-bottom-right-radius:15px}
 .gicon.regen:hover{border-color:var(--vio);background:color-mix(in srgb,var(--vio) 14%,var(--panel2))}
 .gicon.reset:hover{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--panel2))}
 .gicon.remove:hover{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 16%,var(--panel2))}
+.gicon.pub:hover{border-color:var(--g1);background:color-mix(in srgb,var(--g1) 14%,var(--panel2))}
+.gicon.copy:hover{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--panel2))}
+.gicon.extend:hover{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,var(--panel2))}
+.gicon.rename:hover{border-color:var(--vio);background:color-mix(in srgb,var(--vio) 14%,var(--panel2))}
+
+/* ---- publish dialog / public links ---- */
+.pubbody{padding:16px 18px;display:flex;flex-direction:column;gap:13px}
+.pubwarn{color:var(--warn);font-size:12.5px;display:flex;gap:8px;align-items:flex-start}
+.pubwarn .ic{width:15px;height:15px;margin-top:2px}
+.pubttl{display:flex;align-items:center;gap:10px;font-size:13px}
+.pubttl select{height:34px;border:1px solid var(--line);border-radius:9px;
+  background:var(--panel2);color:var(--tx);font:inherit;font-size:12.5px;
+  padding:0 8px;cursor:pointer;outline:none}
+.pubttl select:hover{border-color:var(--acc)}
+.publink{color:var(--acc);text-decoration:none;font-weight:700;word-break:break-all}
+.publink:hover{text-decoration:underline}
 
 /* ---- create ---- */
 form{display:flex;gap:10px;align-items:stretch}
@@ -203,6 +223,9 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
 <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></symbol>
 <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
 </defs></svg>
 
 <main>
@@ -241,6 +264,18 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
 </form>
 </div>
 
+<div class="sec"><svg class="ic"><use href="#i-globe"/></svg><span data-i18n="published"></span><span class="n" id="pubcount"></span></div>
+<div class="card">
+<table>
+<thead><tr>
+<th data-i18n="thSlug"></th><th data-i18n="thInstance"></th>
+<th data-i18n="thExpiry"></th>
+<th style="text-align:right" data-i18n="thActions"></th>
+</tr></thead>
+<tbody id="pubrows"></tbody>
+</table>
+</div>
+
 <div id="msg"></div>
 
 <dialog id="logs"><h3><svg class="ic"><use href="#i-terminal"/></svg><span id="logtitle"></span></h3>
@@ -254,6 +289,22 @@ dialog menu{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
 <button class="tbtn" id="browseUp"><svg class="ic"><use href="#i-reset"/></svg><span data-i18n="up"></span></button>
 <button class="tbtn" id="browseSelect"><svg class="ic"><use href="#i-check"/></svg><span data-i18n="select"></span></button>
 <button class="tbtn" data-i18n="close" onclick="browse.close()"></button>
+</menu></dialog>
+
+<dialog id="pub"><h3><svg class="ic"><use href="#i-globe"/></svg><span id="pubtitle"></span></h3>
+<div class="pubbody">
+<div class="pubwarn" id="pubwarn"><svg class="ic"><use href="#i-alert"/></svg><span data-i18n="pubWarn"></span></div>
+<label class="pubttl"><span data-i18n="ttl"></span>
+<select id="pubttl">
+<option value="48h" data-i18n="ttl48"></option>
+<option value="7d" data-i18n="ttl7"></option>
+<option value="30d" data-i18n="ttl30"></option>
+<option value="forever" data-i18n="ttlForever"></option>
+</select></label>
+</div>
+<menu>
+<button class="tbtn" data-i18n="cancel" onclick="pub.close()"></button>
+<button class="create" id="pubok"><svg class="ic"><use href="#i-check"/></svg><span id="puboklabel"></span></button>
 </menu></dialog>
 </main>
 <script>
@@ -270,7 +321,18 @@ const I18N={
   running:"running",stopped:"stopped",webUp:"web up",webDown:"web down",
   typeConfirm:"Type the instance id to confirm {op}:",cancelled:"{op} cancelled",
   purge:"Also PURGE volumes (sessions + conda env)?",done:"done",failed:"failed",
-  absPath:"absolute path required",toLight:"Light",toDark:"Dark"},
+  absPath:"absolute path required",toLight:"Light",toDark:"Dark",
+  published:"Published",thSlug:"Public link",thInstance:"Instance",thExpiry:"Expiry",
+  publish:"Publish",pubTitle:"Publish {id}",
+  pubWarn:"Anyone with the link gets FULL control of this instance (run commands, read code, see sessions). The link is the only credential.",
+  ttl:"Valid for",ttl48:"48 hours",ttl7:"7 days",ttl30:"30 days",ttlForever:"Forever",
+  extend:"Extend / re-enable",extendTitle:"Extend {slug}",extendOk:"Apply",
+  rename:"Rename slug",renamePrompt:"New slug ([a-z0-9-], 1-64 chars). The old link dies immediately:",
+  badSlug:"slug must be 1-64 chars of [a-z0-9-]",
+  unpublish:"Unpublish",unpubConfirm:"Unpublish {slug}? The public link stops working immediately.",
+  copyLink:"Copy public link",copied:"public link copied",
+  noPubs:"Nothing published yet",expForever:"forever",expExpired:"expired",expLeft:"{t} left",
+  cancel:"Cancel"},
  zh:{instances:"实例",newInst:"新建实例",
   thId:"容器",thState:"状态",thDir:"项目目录",thActions:"操作",
   logs:"日志",regen:"重建配置",reset:"重建容器",remove:"删除",
@@ -283,7 +345,18 @@ const I18N={
   running:"运行中",stopped:"已停止",webUp:"Web 在线",webDown:"Web 离线",
   typeConfirm:"请输入实例 ID 以确认{op}：",cancelled:"已取消{op}",
   purge:"是否同时清除数据卷（会话 + conda 环境）？",done:"完成",failed:"失败",
-  absPath:"需要绝对路径",toLight:"浅色",toDark:"深色"}};
+  absPath:"需要绝对路径",toLight:"浅色",toDark:"深色",
+  published:"已发布",thSlug:"公开链接",thInstance:"实例",thExpiry:"有效期",
+  publish:"发布",pubTitle:"发布 {id}",
+  pubWarn:"任何拿到链接的人都能完全控制该实例（执行命令、读取代码、查看会话）。链接即唯一凭证。",
+  ttl:"有效期",ttl48:"48 小时",ttl7:"7 天",ttl30:"30 天",ttlForever:"永久",
+  extend:"续期 / 重新启用",extendTitle:"续期 {slug}",extendOk:"生效",
+  rename:"改发布名",renamePrompt:"新发布名（[a-z0-9-]，1–64 位）。旧链接立即失效：",
+  badSlug:"发布名须为 [a-z0-9-]，1–64 位",
+  unpublish:"取消发布",unpubConfirm:"取消发布 {slug}？公开链接立即失效。",
+  copyLink:"复制公开链接",copied:"公开链接已复制",
+  noPubs:"暂无发布",expForever:"永久",expExpired:"已过期",expLeft:"剩余 {t}",
+  cancel:"取消"}};
 
 const $=s=>document.querySelector(s);
 const ic=(n,cls="ic")=>`<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -319,9 +392,9 @@ async function act(body,btn){
   try{
     const d=await api(body);
     const out=(d.output||d.error||'').split('\n').slice(-2).join(' ');
-    msg(`${body.op} ${body.id||body.path||''}: ${d.ok?t('done'):t('failed')} — ${out}`,!!d.ok);
+    msg(`${body.op} ${body.id||body.slug||body.path||''}: ${d.ok?t('done'):t('failed')} — ${out}`,!!d.ok);
     load();
-  }catch(e){msg(`${body.op} ${body.id||body.path||''}: ${t('unreach')}`,false);}
+  }catch(e){msg(`${body.op} ${body.id||body.slug||body.path||''}: ${t('unreach')}`,false);}
   finally{btn.disabled=false;}
 }
 async function guarded(op,id,btn,extra){
@@ -359,11 +432,13 @@ function row(i){
    <td class="wd col-dir">${esc(i.workdir)}</td>
    <td><div class="act">
      ${svc}
+     <button class="gicon pub" data-a="pub" data-tip="${t('publish')}" aria-label="${t('publish')}">${ic('globe')}</button>
      <button class="gicon logs" data-a="logs" data-tip="${t('logs')}" aria-label="${t('logs')}">${ic('terminal')}</button>
      <button class="gicon regen" data-a="regen" data-tip="${t('regen')}" aria-label="${t('regen')}">${ic('refresh')}</button>
      <button class="gicon reset" data-a="reset" data-tip="${t('reset')}" aria-label="${t('reset')}">${ic('power')}</button>
      <button class="gicon remove" data-a="remove" data-tip="${t('remove')}" aria-label="${t('remove')}">${ic('trash')}</button>
    </div></td>`;
+  tr.querySelector('[data-a=pub]').onclick=()=>openPub(i.id);
   tr.querySelector('[data-a=logs]').onclick=e=>showLogs(i.id,e.currentTarget);
   const svcBtn=tr.querySelector('[data-a=svc]');
   if(svcBtn)svcBtn.onclick=()=>window.open(
@@ -371,6 +446,75 @@ function row(i){
   tr.querySelector('[data-a=regen]').onclick=e=>act({op:'regenerate',id:i.id},e.currentTarget);
   tr.querySelector('[data-a=reset]').onclick=e=>guarded('reset',i.id,e.currentTarget);
   tr.querySelector('[data-a=remove]').onclick=e=>guarded('remove',i.id,e.currentTarget,{purge:confirm(t('purge'))});
+  return tr;
+}
+
+/* ---- publications (capability URLs) ---- */
+let pubMode=null;
+function openPub(id){
+  pubMode={op:'publish',id};
+  $("#pubtitle").textContent=t('pubTitle',{id});
+  $("#pubwarn").style.display="";
+  $("#puboklabel").textContent=t('publish');
+  $("#pubttl").value="48h";
+  pub.showModal();
+}
+function openExtend(slug){
+  pubMode={op:'pub-extend',slug};
+  $("#pubtitle").textContent=t('extendTitle',{slug});
+  $("#pubwarn").style.display="none";
+  $("#puboklabel").textContent=t('extendOk');
+  $("#pubttl").value="48h";
+  pub.showModal();
+}
+$("#pubok").onclick=e=>{
+  const body=Object.assign({},pubMode,{ttl:$("#pubttl").value});
+  pub.close();
+  act(body,e.currentTarget);
+};
+async function copyLink(slug){
+  const url=location.origin+'/publish/'+slug+'/';
+  try{await navigator.clipboard.writeText(url);msg(t('copied'),true);}
+  catch(e){
+    const ta=document.createElement('textarea');ta.value=url;
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');msg(t('copied'),true);}
+    catch(e2){msg(url,true);}
+    ta.remove();
+  }
+}
+function fmtLeft(ms){
+  const m=Math.floor(ms/60000),h=Math.floor(m/60),d=Math.floor(h/24);
+  return d>0?`${d}d ${h%24}h`:h>0?`${h}h ${m%60}m`:`${m}m`;
+}
+function pubrow(p){
+  const tr=document.createElement('tr');
+  const left=p.expires_at?Math.max(0,new Date(p.expires_at)-Date.now()):null;
+  const chip=!p.active?sp('clock',false,t('expExpired'),'','idle')
+    :left===null?sp('clock',true,t('expForever'),'bl')
+    :sp('clock',true,t('expLeft',{t:fmtLeft(left)}),'ok');
+  tr.innerHTML=`
+   <td><a class="publink" href="/publish/${encodeURIComponent(p.slug)}/" target="_blank" rel="noopener">/publish/${esc(p.slug)}/</a></td>
+   <td class="id">${esc(p.iid)}</td>
+   <td>${chip}</td>
+   <td><div class="act">
+     <button class="gicon copy" data-a="copy" data-tip="${t('copyLink')}" aria-label="${t('copyLink')}">${ic('copy')}</button>
+     <button class="gicon extend" data-a="extend" data-tip="${t('extend')}" aria-label="${t('extend')}">${ic('clock')}</button>
+     <button class="gicon rename" data-a="rename" data-tip="${t('rename')}" aria-label="${t('rename')}">${ic('edit')}</button>
+     <button class="gicon remove" data-a="unpub" data-tip="${t('unpublish')}" aria-label="${t('unpublish')}">${ic('trash')}</button>
+   </div></td>`;
+  tr.querySelector('[data-a=copy]').onclick=()=>copyLink(p.slug);
+  tr.querySelector('[data-a=extend]').onclick=()=>openExtend(p.slug);
+  tr.querySelector('[data-a=rename]').onclick=e=>{
+    const nw=prompt(t('renamePrompt'),p.slug);
+    if(nw===null||nw===p.slug)return;
+    if(!/^[a-z0-9-]{1,64}$/.test(nw))return msg(t('badSlug'),false);
+    act({op:'pub-rename',slug:p.slug,new:nw},e.currentTarget);
+  };
+  tr.querySelector('[data-a=unpub]').onclick=e=>{
+    if(!confirm(t('unpubConfirm',{slug:p.slug})))return;
+    act({op:'unpublish',slug:p.slug},e.currentTarget);
+  };
   return tr;
 }
 
@@ -389,6 +533,11 @@ async function load(){
   const tb=$("#rows");tb.replaceChildren();
   for(const i of d.instances)tb.appendChild(row(i));
   if(!d.instances.length)tb.innerHTML=`<tr><td colspan=4><div class="empty">${ic('box')} ${t('noInst')}</div></td></tr>`;
+  const pubs=Array.isArray(d.publications)?d.publications:[];
+  $("#pubcount").textContent=pubs.length;
+  const pt=$("#pubrows");pt.replaceChildren();
+  for(const p of pubs)pt.appendChild(pubrow(p));
+  if(!pubs.length)pt.innerHTML=`<tr><td colspan=4><div class="empty">${ic('globe')} ${t('noPubs')}</div></td></tr>`;
 }
 
 /* ---- file browser (only when the backend has a projects root) ---- */

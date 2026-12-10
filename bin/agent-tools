@@ -19,6 +19,12 @@ $AGENT_TOOLS_HOME/instances/<ID>/, registered in a sqlite database.
                                      validate on exit, then sync instances)
   agent-tools status [--json]        instances + docker/serve state
   agent-tools webui <ACTION>         web panel: up|down|restart|build|reload|status
+  agent-tools publish <ID> [--ttl 48h|7d|30d|forever] [--slug NAME]
+                                     public capability URL /publish/<slug>/
+  agent-tools publications [--json]  published slugs + expiry state
+  agent-tools pub-extend <SLUG> [--ttl ...]   renew / re-enable from now
+  agent-tools pub-rename <OLD> <NEW> change slug (old URL dies)
+  agent-tools unpublish <SLUG>       drop a publication
 
 The webui runs as one container (nginx + a small python panel API). The
 OpenCode app must own the origin root, so the entry itself is the hub: the
@@ -27,6 +33,8 @@ the app's own server connections under a path-preserved base:
     /hub/            management dashboard
     /                the OpenCode console (all projects seeded by hubseed)
     /instances/<ID>/ server base for instance <ID>
+    /publish/<slug>/ public capability URL for an instance (no SSO at the
+                     edge; the random slug IS the credential, with expiry)
 
 Configuration (environment, or $AGENT_TOOLS_HOME/.env KEY=VALUE lines):
   AGENT_TOOLS_HOME        runtime dir            (default ~/agent-tools)
@@ -54,7 +62,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(os.environ.get("AGENT_TOOLS_HOME") or (Path.home() / "agent-tools"))
@@ -89,6 +97,10 @@ REPO = Path(__file__).resolve().parent.parent
 WEBUI_NAME = "agent-tools-webui"
 
 DB_PATH = ROOT / "agent-tools.db"
+
+# publication TTLs (expires_at NULL = forever) and slug charset
+TTL_SECONDS = {"48h": 48 * 3600, "7d": 7 * 86400, "30d": 30 * 86400, "forever": None}
+SLUG_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 
 COMPOSE_TMPL = """services:
   dev:
@@ -143,6 +155,11 @@ def db():
     )
     con.execute(
         "CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS publications("
+        " slug TEXT PRIMARY KEY, iid TEXT NOT NULL,"
+        " created_at TEXT NOT NULL, expires_at TEXT)"
     )
     con.commit()
     return con
@@ -302,6 +319,7 @@ def cmd_rm(args):
     compose(iid, "down", *(["--volumes"] if args.purge else []), check=False)
     shutil.rmtree(compose_dir(iid), ignore_errors=True)
     con.execute("DELETE FROM instances WHERE id=?", (iid,))
+    con.execute("DELETE FROM publications WHERE iid=?", (iid,))
     con.commit()
     print(f"removed {iid}{' (volumes purged)' if args.purge else ' (volumes kept)'}")
     _webui_reload_hook()
@@ -318,6 +336,104 @@ def cmd_regenerate(args):
     compose(iid, "up", "-d")
     print(f"regenerated dev-{iid} with current template (volumes kept)")
     _webui_reload_hook()
+
+
+def pub_rows(con):
+    """All publications with derived active/expired state (expiry is a
+    pure function of expires_at; expired rows are kept for re-enabling)."""
+    now = datetime.now(timezone.utc)
+    out = []
+    for slug, iid, created, exp in con.execute(
+            "SELECT slug,iid,created_at,expires_at FROM publications"
+            " ORDER BY created_at"):
+        out.append({
+            "slug": slug, "iid": iid, "created_at": created, "expires_at": exp,
+            "active": exp is None or datetime.fromisoformat(exp) > now,
+        })
+    return out
+
+
+def _pub_resolve(con, slug):
+    if not con.execute("SELECT 1 FROM publications WHERE slug=?",
+                       (slug,)).fetchone():
+        sys.exit(f"agent-tools: no publication '{slug}'")
+    return slug
+
+
+def _pub_expiry(ttl):
+    secs = TTL_SECONDS[ttl]
+    if secs is None:
+        return None
+    return (datetime.now(timezone.utc)
+            + timedelta(seconds=secs)).isoformat(timespec="seconds")
+
+
+def _pub_check_slug(con, slug, old=None):
+    if not SLUG_RE.match(slug):
+        sys.exit("agent-tools: slug must match [a-z0-9-]{1,64}")
+    if slug != old and con.execute(
+            "SELECT 1 FROM publications WHERE slug=?", (slug,)).fetchone():
+        sys.exit(f"agent-tools: slug '{slug}' already published")
+
+
+def cmd_publish(args):
+    con = db()
+    iid = resolve(con, args.id)
+    slug = args.slug or secrets.token_hex(4)
+    _pub_check_slug(con, slug)
+    con.execute("INSERT INTO publications VALUES(?,?,?,?)",
+                (slug, iid,
+                 datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                 _pub_expiry(args.ttl)))
+    con.commit()
+    print(f"published {iid} at /publish/{slug}/  (ttl {args.ttl})")
+    print("  anyone with the link gets FULL control of this instance")
+    _webui_reload_hook()
+
+
+def cmd_unpublish(args):
+    con = db()
+    slug = _pub_resolve(con, args.slug)
+    con.execute("DELETE FROM publications WHERE slug=?", (slug,))
+    con.commit()
+    print(f"unpublished {slug}")
+    _webui_reload_hook()
+
+
+def cmd_pub_extend(args):
+    con = db()
+    slug = _pub_resolve(con, args.slug)
+    con.execute("UPDATE publications SET expires_at=? WHERE slug=?",
+                (_pub_expiry(args.ttl), slug))
+    con.commit()
+    print(f"extended {slug} (ttl {args.ttl} from now)")
+    _webui_reload_hook()
+
+
+def cmd_pub_rename(args):
+    con = db()
+    old = _pub_resolve(con, args.old)
+    _pub_check_slug(con, args.new, old=old)
+    con.execute("UPDATE publications SET slug=? WHERE slug=?", (args.new, old))
+    con.commit()
+    print(f"renamed {old} -> {args.new} (old URL is dead)")
+    _webui_reload_hook()
+
+
+def cmd_publications(args):
+    import json
+    rows = pub_rows(db())
+    if args.json:
+        print(json.dumps(rows))
+        return
+    if not rows:
+        print("no publications")
+        return
+    print(f"{'SLUG':<20} {'INSTANCE':<28} {'STATE':<8} EXPIRES")
+    for p in rows:
+        print(f"{p['slug']:<20} {p['iid']:<28} "
+              f"{'active' if p['active'] else 'expired':<8} "
+              f"{p['expires_at'] or 'forever'}")
 
 
 def cmd_ports(_):
@@ -605,6 +721,7 @@ def cmd_status(args):
     total = (PORT_MAX - PORT_MIN + 1) // BLOCK
     data = {
         "instances": out,
+        "publications": pub_rows(con),
         "used_blocks": len(rows),
         "total_blocks": total,
         "port_range": f"{PORT_MIN}-{PORT_MAX}",
@@ -660,6 +777,25 @@ def main():
     s = sub.add_parser("status")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_status)
+    p = sub.add_parser("publish")
+    p.add_argument("id")
+    p.add_argument("--ttl", choices=list(TTL_SECONDS), default="48h")
+    p.add_argument("--slug", help="custom slug instead of a random 8-hex one")
+    p.set_defaults(fn=cmd_publish)
+    u = sub.add_parser("unpublish")
+    u.add_argument("slug")
+    u.set_defaults(fn=cmd_unpublish)
+    pe = sub.add_parser("pub-extend")
+    pe.add_argument("slug")
+    pe.add_argument("--ttl", choices=list(TTL_SECONDS), default="48h")
+    pe.set_defaults(fn=cmd_pub_extend)
+    pr = sub.add_parser("pub-rename")
+    pr.add_argument("old")
+    pr.add_argument("new")
+    pr.set_defaults(fn=cmd_pub_rename)
+    pl = sub.add_parser("publications")
+    pl.add_argument("--json", action="store_true")
+    pl.set_defaults(fn=cmd_publications)
     args = ap.parse_args()
     args.fn(args)
 

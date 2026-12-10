@@ -28,6 +28,9 @@ http {
     #   /hub/api/...          panel API (proxied to the loopback backend)
     #   /instances/<iid>/     server base for instance <iid>
     #   /instances/manifest.json  connection list (render.py-generated)
+    #   /publish/<slug>/     public capability URL (edge SSO bypasses this
+    #                        prefix; the slug IS the credential, expiry
+    #                        drops it from the map -> 404)
     #   everything else       pool: first live instance
     #
     # The shared OpenCode web password is injected here, never sent to
@@ -41,6 +44,14 @@ http {
     map $hubsse $eventport { default ""; __MAP__ }
     # /svc/<iid>/<slot>/ debug proxy (unknown keys -> "" -> 404)
     map $svckey $svcport { default ""; __SVC_MAP__ }
+    # /publish/<slug>/ capability URLs (unknown/expired slugs -> "" -> 404)
+    map $pubslug $pubport { default ""; __PUB_MAP__ }
+    map $pubsse $pubeventport { default ""; __PUB_MAP__ }
+
+    # blunt slug enumeration on the public prefix: per-IP rate cap
+    # (normal browsing and long-lived SSE are unaffected)
+    limit_req_zone $binary_remote_addr zone=publish:10m rate=10r/s;
+    limit_req_status 429;
 
     # behind a TLS edge, redirects must use the public scheme and the
     # browser's entry host — never this server's own listen port/scheme
@@ -112,6 +123,38 @@ http {
             if ($hubport = "") { return 404; }
             proxy_http_version 1.1;
             proxy_pass http://127.0.0.1:$hubport/$rest$is_args$args;
+            proxy_set_header Host $host;
+            proxy_set_header Authorization "__AUTH__";
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_read_timeout 7d;
+            proxy_send_timeout 7d;
+        }
+
+        # ---- public capability URLs (no edge auth; slug IS the credential) ----
+        location = /publish { return 404; }
+        location = /publish/ { return 404; }
+        location ~ "^/publish/(?<pubsse>[^/]+)/api/event$" {
+            if ($pubeventport = "") { return 404; }
+            limit_req zone=publish burst=40 nodelay;
+            proxy_http_version 1.1;
+            proxy_pass http://127.0.0.1:$pubeventport/api/event;
+            proxy_set_header Host $host;
+            proxy_set_header Authorization "__AUTH__";
+            proxy_set_header Connection '';
+            proxy_buffering off;
+            proxy_cache off;
+            proxy_read_timeout 7d;
+            proxy_send_timeout 7d;
+        }
+        location ~ "^/publish/(?<pubslug>[^/]+)$" {
+            return 302 $pub_scheme://$http_host/publish/$pubslug/;
+        }
+        location ~ "^/publish/(?<pubslug>[^/]+)/(?<rest>.*)$" {
+            if ($pubport = "") { return 404; }
+            limit_req zone=publish burst=40 nodelay;
+            proxy_http_version 1.1;
+            proxy_pass http://127.0.0.1:$pubport/$rest$is_args$args;
             proxy_set_header Host $host;
             proxy_set_header Authorization "__AUTH__";
             proxy_set_header Upgrade $http_upgrade;

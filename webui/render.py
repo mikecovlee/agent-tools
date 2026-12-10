@@ -18,6 +18,7 @@ import os
 import re
 import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -51,11 +52,17 @@ def registry(root):
         row = con.execute(
             "SELECT value FROM settings WHERE key='opencode_password'"
         ).fetchone()
+        try:
+            pubs = con.execute(
+                "SELECT slug, iid, expires_at FROM publications"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            pubs = []  # registry predates the publications table
     finally:
         con.close()
     if not row:
         sys.exit("render: registry has no shared password")
-    return inst, row[0]
+    return inst, row[0], pubs
 
 
 def main():
@@ -67,13 +74,27 @@ def main():
 
     root = home()
     load_dotenv(root)
-    inst, pw = registry(root)
+    inst, pw, pubs = registry(root)
 
     ident = re.compile(r"^[a-z0-9-]+$")
     for iid, _ in inst:
         if not ident.match(iid):
             sys.exit(f"render: refusing unsafe instance id in map: {iid!r}")
     mapping = " ".join(f'"{iid}" {pb};' for iid, pb in inst)
+    # only ACTIVE publications route; expired slugs fall out of the map
+    # (404) while their registry rows survive for re-enabling
+    ports = dict(inst)
+    now = datetime.now(timezone.utc)
+    pubmap = []
+    for slug, iid, exp in pubs:
+        if not ident.match(slug):
+            sys.exit(f"render: refusing unsafe slug in map: {slug!r}")
+        if iid not in ports:
+            continue
+        if exp is not None and datetime.fromisoformat(exp) <= now:
+            continue
+        pubmap.append(f'"{slug}" {ports[iid]};')
+    pubmap = " ".join(pubmap)
     block = int(os.environ.get("AGENT_TOOLS_BLOCK", "10"))
     svc = " ".join(
         f'"{iid}:{n}" {pb + n};'
@@ -89,13 +110,15 @@ def main():
     conf = (
         tmpl.replace("__MAP__", mapping)
         .replace("__SVC_MAP__", svc)
+        .replace("__PUB_MAP__", pubmap)
         .replace("__POOL__", pool)
         .replace("__AUTH__", auth)
         .replace("__PORT__", str(args.port))
         .replace("__BACKEND__", str(args.backend))
         .replace("__WEBROOT__", "/webui")
     )
-    for ph in ("__MAP__", "__SVC_MAP__", "__POOL__", "__AUTH__", "__PORT__", "__BACKEND__", "__WEBROOT__"):
+    for ph in ("__MAP__", "__SVC_MAP__", "__PUB_MAP__", "__POOL__", "__AUTH__",
+               "__PORT__", "__BACKEND__", "__WEBROOT__"):
         if ph in conf:
             sys.exit(f"render: placeholder {ph} not replaced")
 

@@ -13,11 +13,14 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-ALLOWED = {"create", "reset", "regenerate", "remove", "logs", "ports"}
+ALLOWED = {"create", "reset", "regenerate", "remove", "logs", "ports",
+           "publish", "unpublish", "pub-extend", "pub-rename"}
+TTLS = ("48h", "7d", "30d", "forever")
 
 HOME = os.environ.get("AGENT_TOOLS_HOME", os.path.expanduser("~/agent-tools"))
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -79,12 +82,18 @@ def run(cmd, timeout=240):
         return 125, f"{type(e).__name__}: {e}"
 
 
+_refresh_lock = threading.Lock()
+
+
 def refresh():
-    rc, out = run([sys.executable, RENDER, "--out", WEBUI], timeout=30)
-    if rc != 0:
-        return rc, "render: " + out
-    return run([NGINX, "-c", os.path.join(WEBUI, "nginx.conf"), "-s", "reload"],
-               timeout=30)
+    # serialize render+reload: panel actions and the expiry reaper can
+    # otherwise interleave a half-written config with a reload
+    with _refresh_lock:
+        rc, out = run([sys.executable, RENDER, "--out", WEBUI], timeout=30)
+        if rc != 0:
+            return rc, "render: " + out
+        return run([NGINX, "-c", os.path.join(WEBUI, "nginx.conf"), "-s", "reload"],
+                   timeout=30)
 
 
 def audit(op, target, rc, note=""):
@@ -99,6 +108,7 @@ def do_action(body):
     if op not in ALLOWED:
         return 400, {"error": f"op '{op}' not allowed"}
     iid = str(body.get("id") or "").strip()
+    slug = str(body.get("slug") or "").strip()
     argv = [sys.executable, BIN]
     if op == "create":
         path = str(body.get("path") or "").strip()
@@ -127,10 +137,32 @@ def do_action(body):
         argv += [op, iid]
     elif op == "ports":
         argv += ["ports"]
+    elif op == "publish":
+        if not iid:
+            return 400, {"error": "id required"}
+        ttl = str(body.get("ttl") or "48h")
+        if ttl not in TTLS:
+            return 400, {"error": "ttl must be one of " + "|".join(TTLS)}
+        argv += ["publish", iid, "--ttl", ttl]
+    elif op in ("unpublish", "pub-extend", "pub-rename"):
+        if not slug:
+            return 400, {"error": "slug required"}
+        if op == "unpublish":
+            argv += ["unpublish", slug]
+        elif op == "pub-extend":
+            ttl = str(body.get("ttl") or "48h")
+            if ttl not in TTLS:
+                return 400, {"error": "ttl must be one of " + "|".join(TTLS)}
+            argv += ["pub-extend", slug, "--ttl", ttl]
+        else:
+            new = str(body.get("new") or "").strip()
+            if not new:
+                return 400, {"error": "new slug required"}
+            argv += ["pub-rename", slug, new]
     rc, out = run(argv)
     note = (" wipe=1" if op == "reset" and body.get("wipe") else
             " purge=1" if op == "remove" and body.get("purge") else "")
-    audit(op, iid or str(body.get("path") or "-"), rc, note)
+    audit(op, iid or slug or str(body.get("path") or "-"), rc, note)
     if rc == 0 and op not in ("logs", "ports"):
         rrc, rout = refresh()
         if rrc != 0:
@@ -227,5 +259,27 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+def _expiry_reaper():
+    """Enforce publication expiry without panel traffic: poll the registry
+    and render+reload ONLY when the active slug set changes (expired slugs
+    fall out of the nginx map -> 404; rows survive for re-enabling)."""
+    last = None
+    while True:
+        time.sleep(30)
+        rc, out = run([sys.executable, BIN, "publications", "--json"], timeout=30)
+        if rc != 0:
+            continue
+        try:
+            active = sorted(p["slug"] for p in json.loads(out) if p["active"])
+        except Exception:
+            continue
+        if last is not None and active != last:
+            gone = ",".join(sorted(set(last) - set(active))) or "-"
+            rrc, rout = refresh()
+            audit("expire", gone, rrc, "" if rrc == 0 else " " + rout[-200:])
+        last = active
+
+
 if __name__ == "__main__":
+    threading.Thread(target=_expiry_reaper, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
