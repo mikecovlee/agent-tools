@@ -126,8 +126,10 @@ toward published services — targets are arbitrary services, not opencode.
 - panel: publish button next to the svc dropdown (publishes the selected
   port, with a warning + TTL dialog) and a published list at the bottom —
   copy link / extend / rename / unpublish
-- per-IP `limit_req` (10r/s, burst 40, 429 on excess) on the prefix
-  blunts slug enumeration; normal browsing and SSE are unaffected
+- slug-enumeration rate limiting belongs at the SSO edge (per real
+  client IP, counting unknown-slug 404s too): webui-side limit_req
+  cannot see those 404s (rewrite phase) and would only throttle
+  legitimate traffic — so the webui deliberately has none
 - removing an instance cascades its publications; `regenerate` keeps them
 
 Anyone with the link reaches the service unauthenticated; whether that
