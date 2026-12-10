@@ -1,6 +1,7 @@
 # agent-tools webui — single container: nginx reverse proxy + python panel API.
 # Build context = agent-tools repo root.
-FROM nginx:alpine
+# Pinned to match the auth-gateway gate nginx (reproducible builds).
+FROM nginx:1.30-alpine
 
 RUN apk add --no-cache python3 docker-cli docker-cli-compose
 
